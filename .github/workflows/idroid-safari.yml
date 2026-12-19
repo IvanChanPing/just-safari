@@ -62,7 +62,25 @@ jobs:
           time docker run --rm --platform linux/arm64 -v "$D:/data" --entrypoint sh "$IMG" -c \
             'fwprep install -local-ipsw -firmware /data/firmware -root /data/root -ikernel /usr/local/bin/ikernel -device iPhone14,7 < /data/firmware/fw.ipsw' \
             2>&1 | grep -v '^progress ' | tail -40 | tee out/install.log
-          rm -f "$D/firmware/fw.ipsw"; df -h "$D" | tee -a out/install.log
+          [ "${{ inputs.app }}" = measure ] || rm -f "$D/firmware/fw.ipsw"; df -h "$D" | tee -a out/install.log
+      # measure: the AEA segment and cluster size of the two big images (aea/segment_info_test.go, read from the real
+      # IPSW with Apple's key server key), which set how much a partial download fetches around each needed file
+      - uses: actions/checkout@v7
+        if: inputs.app == 'measure'
+        with:
+          path: js
+      - uses: actions/setup-go@v7
+        if: inputs.app == 'measure'
+        with:
+          go-version-file: js/tools/fwprep/go.mod
+          cache-dependency-path: js/tools/fwprep/go.sum
+      - name: AEA segment layout (measure)
+        if: inputs.app == 'measure'
+        run: |
+          for m in 141-10327-223.dmg.aea 141-09773-235.dmg.aea; do
+            (cd js/tools/fwprep && AEA_IPSW="$D/firmware/fw.ipsw" AEA_MEMBER=$m ./with-apfs.sh test -count=1 -run TestSegmentInfo -v ./aea 2>&1 | grep -E '^AEA|FAIL|panic|Error' || true)
+          done | tee out/aea.txt
+          rm -f "$D/firmware/fw.ipsw"
       # iDroid's fwprep already strips RunAtLoad from most daemons (launchd.go pruneLaunchdDocFor), so they start on
       # demand; disabled.plist is rewritten by `fwprep job` (data.go disableDaemonsBut). Removing a job from the pruned
       # /System/Library/xpc/launchd.plist is what stops launchd registering or spawning it at all, and the boot keeps
@@ -136,6 +154,8 @@ jobs:
           f="$D/root/System/Library/CoreServices/SystemVersion.plist"; sudo cat "$f" > /dev/null
           echo "self-check atime after read: $(sudo stat -c %X "$f") (0 = reads are NOT recorded)" | tee -a out/mount.txt
           sudo touch -a -h -d @0 "$f"
+          # empty the page cache, so after the session fincore shows exactly the parts of each file iOS loaded
+          sync; echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null; free -m | tee -a out/mount.txt
           zcat out/all-files.txt.gz | awk '$1=="f"{n++; s+=$2} END {printf "installed: %d files, %.2f GB\n", n, s/1e9}' | tee -a out/mount.txt
       - name: Boot iOS, open Safari, record processes
         run: |
@@ -276,6 +296,13 @@ jobs:
                   print "largest folders read (3 levels):"; for (k in t) printf "%12d %s\n", t[k], k }' out/read-files.txt \
             | sort -t: -k1,1 | tee out/read-summary.txt
           grep -c . out/read-files.txt
+          # page level: how much of each read file is in memory (iOS's reads and mmaps, plus kernel read-ahead)
+          fincore --help > out/fincore-help.txt 2>&1 || echo "no fincore" | tee -a out/read-summary.txt
+          awk -v t0="$T0" '$3 < t0 {print $4}' out/read-files.txt | (cd "$D/root" && sudo xargs -d '\n' fincore -n -b -r -o RES,SIZE,FILE) > out/resident.txt 2> out/fincore-err.txt || true
+          awk '{ r += $1; s += $2; area = ($3 ~ /^private\/preboot\/Cryptexes\/OS\//) ? "OS cryptex" : "system volume"; ar[area] += $1; as[area] += $2 }
+               END { printf "in memory after the session: %.3f GB of %.3f GB of files read\n", r/1e9, s/1e9
+                     for (k in ar) printf "  %s: %.3f GB in memory of %.3f GB\n", k, ar[k]/1e9, as[k]/1e9 }' out/resident.txt | tee -a out/read-summary.txt
+          wc -l < out/resident.txt; head -3 out/fincore-err.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
