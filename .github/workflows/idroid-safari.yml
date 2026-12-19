@@ -20,7 +20,7 @@ on:
         description: "name for this run's artifact"
         default: "full"
       app:
-        description: "safari = Safari + apple.com + address bar; maps = open Apple Maps, wait, pan the map"
+        description: "safari = Safari + apple.com + address bar; maps = open Apple Maps, wait, pan the map; measure = record every iOS file read during boot + a typed Safari session"
         default: "safari"
       boot_minutes:
         description: "minutes to wait after the panel first answers before opening Safari"
@@ -123,6 +123,20 @@ jobs:
               back = plistlib.load(open(p, "rb"))
               print("written; read back:", {k: len(v) for k, v in back.items() if isinstance(v, dict)})
           PY
+      # measure: which of the installed files iOS actually reads. Every file's access time is set to 0 (so the kernel's
+      # relatime rule updates it on the next read, mmap included); after the session, files with atime >= the boot time
+      # were read. all-files.txt.gz has every installed file's size, so the plan can price any set without a new install.
+      - name: Inventory and reset access times (measure)
+        if: inputs.app == 'measure'
+        run: |
+          findmnt -T "$D" -o TARGET,FSTYPE,OPTIONS | tee out/mount.txt
+          sudo find "$D/root" -xdev -printf '%y %s %P\n' | gzip > out/all-files.txt.gz
+          sudo find "$D/root" -xdev -print0 | sudo xargs -0 -n 2000 touch -a -h -d @0
+          # self-check: a read must move the access time off 0
+          f="$D/root/System/Library/CoreServices/SystemVersion.plist"; sudo cat "$f" > /dev/null
+          echo "self-check atime after read: $(sudo stat -c %X "$f") (0 = reads are NOT recorded)" | tee -a out/mount.txt
+          sudo touch -a -h -d @0 "$f"
+          zcat out/all-files.txt.gz | awk '$1=="f"{n++; s+=$2} END {printf "installed: %d files, %.2f GB\n", n, s/1e9}' | tee -a out/mount.txt
       - name: Boot iOS, open Safari, record processes
         run: |
           snap() {  # every process in the container: pid ppid comm | cmdline | exe
@@ -132,7 +146,7 @@ jobs:
           shot() { timeout 40 python3 idroid/tools/panel.py shot "out/shots/$1.png" >/dev/null 2>&1 && echo "shot $1" || echo "shot $1 failed"; }
           docker run -d --name idroid --platform linux/arm64 --security-opt seccomp=unconfined \
             -p 127.0.0.1:27042:27042 -p 127.0.0.1:8080:8080 -v "$D:/data" -v "$PWD/guest/idroid-dns:/opt/idroid/guest/idroid-dns:ro" "$IMG"
-          t0=$(date +%s); up=0
+          t0=$(date +%s); up=0; echo "$t0" > out/t-boot
           for i in $(seq 1 60); do   # up to 60 min for the panel link to answer
             if timeout 40 python3 idroid/tools/panel.py shot "out/shots/first.png" >/dev/null 2>&1; then up=1; break; fi
             docker ps -q -f name=idroid | grep -q . || { echo "container exited"; break; }
@@ -152,6 +166,43 @@ jobs:
             timeout 40 python3 idroid/tools/panel.py swipe 0.75 0.35 0.25 0.30 0.6 >/dev/null 2>&1; echo "panned at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
             for i in 1 2 3 4; do sleep 30; shot "pan-$i"; done
             snap pan
+            echo "done at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+            exit 0
+          fi
+          if [ "${{ inputs.app }}" = measure ]; then
+            # Keys of iOS's own keyboard (run 50423605021 bar-tip-closed.png, 1170x2532: rows y 1767 / 1930 / 2093,
+            # "." x 900 y 2255, go x 1058 y 2255). The address is pre-selected when the bar opens: typing replaces it.
+            typeurl() {
+              python3 - "$1" > "$RUNNER_TEMP/keys" <<'PYK'
+          import sys
+          rows = {"qwertyuiop": (1767, [68,183,298,412,527,642,757,872,987,1101]),
+                  "asdfghjkl": (1930, [125,240,355,470,585,699,814,929,1044]),
+                  "zxcvbnm": (2093, [240,355,470,585,699,814,929])}
+          pos = {".": (900, 2255)}
+          for keys, (y, xs) in rows.items():
+              for k, x in zip(keys, xs): pos[k] = (x, y)
+          out = []
+          for ch in sys.argv[1]:
+              x, y = pos[ch]; out += ["tap", "%.4f" % (x / 1170), "%.4f" % (y / 2532), "sleep", "0.3"]
+          out += ["tap", "%.4f" % (1058 / 1170), "%.4f" % (2255 / 2532)]
+          print(" ".join(out))
+          PYK
+              timeout 120 python3 idroid/tools/panel.py $(cat "$RUNNER_TEMP/keys") >/dev/null 2>&1 || echo "typing $1 failed"
+            }
+            timeout 40 python3 idroid/tools/panel.py tap 0.385 0.935 >/dev/null 2>&1; echo "measure: Safari at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+            date +%s > out/t-safari
+            sleep 120; shot m-safari
+            timeout 40 python3 idroid/tools/panel.py tap 0.133 0.604 >/dev/null 2>&1; sleep 90; shot m-apple
+            first=1
+            for site in wikipedia.org youtube.com nytimes.com google.com; do
+              timeout 40 python3 idroid/tools/panel.py tap 0.5 0.93 >/dev/null 2>&1; sleep 4
+              if [ $first = 1 ]; then timeout 40 python3 idroid/tools/panel.py tap 0.5 0.943 >/dev/null 2>&1; sleep 4; first=0; fi
+              shot "m-kbd-$site"
+              typeurl "$site"; echo "measure: opened $site at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+              sleep 90; shot "m-$site"
+              timeout 40 python3 idroid/tools/panel.py swipe 0.5 0.7 0.5 0.3 0.4 >/dev/null 2>&1; sleep 20; shot "m-$site-scrolled"
+            done
+            snap measure
             echo "done at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
             exit 0
           fi
@@ -179,6 +230,25 @@ jobs:
           docker logs idroid > out/docker.log 2>&1 || true
           docker stop -t 20 idroid >/dev/null 2>&1 || true
           ls -la out out/shots | tail -60
+      - name: Files iOS read (measure)
+        if: always() && inputs.app == 'measure'
+        run: |
+          [ -f out/t-boot ] || exit 0
+          T0=$(cat out/t-boot); TS=$(cat out/t-safari 2>/dev/null || echo 9999999999)
+          # type size atime mtime path; read = atime >= boot; written-by-iOS = mtime >= boot (its data, not a download)
+          sudo find "$D/root" -xdev -type f -printf '%s %A@ %T@ %P\n' | awk -v t0="$T0" '$2 >= t0' | sort -k4 > out/read-files.txt
+          awk -v t0="$T0" -v ts="$TS" '
+            { wr = ($3 >= t0); if (wr) { w++; ws += $1; next }
+              n++; s += $1; if ($2 >= ts) { sn++; ss += $1 }
+              area = ($4 ~ /^private\/preboot\/Cryptexes\/OS\//) ? "OS cryptex (shared cache)" : "system volume"; a[area] += $1; an[area]++
+              split($4, p, "/"); top = p[1] "/" p[2] "/" p[3]; t[top] += $1 }
+            END { printf "read (not written by iOS): %d files, %.3f GB\n", n, s/1e9
+                  printf "  of them first read after Safari opened: %d files, %.3f GB\n", sn, ss/1e9
+                  printf "written by iOS during the run: %d files, %.3f GB\n", w, ws/1e9
+                  for (k in a) printf "  %s: %d files, %.3f GB\n", k, an[k], a[k]/1e9
+                  print "largest folders read (3 levels):"; for (k in t) printf "%12d %s\n", t[k], k }' out/read-files.txt \
+            | sort -t: -k1,1 | tee out/read-summary.txt
+          grep -c . out/read-files.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
