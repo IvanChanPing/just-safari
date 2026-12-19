@@ -2,7 +2,7 @@
 
 **Just Safari** is a fork of [iDroid](https://github.com/tiann/iDroid) (GPL-3.0-or-later) that boots real iOS on
 Android with only what Safari needs: at firmware setup, fwprep removes every launchd job and app extension that
-Safari did not use when it loaded apple.com (`tools/fwprep/justsafari.go`, list `tools/fwprep/just-safari-keep.txt`:
+Safari did not use when it loaded apple.com (`tools/fwprep/justsafari.go`, list `tools/fwprep/justsafari_keep.go`:
 179 of 1,385 entries kept). It has its own name, icon, boot picture and app id (`com.ivanchanping.justsafari`), as
 iDroid's [TRADEMARKS.md](TRADEMARKS.md) asks; it is not made or endorsed by the iDroid project, Apple or Google.
 

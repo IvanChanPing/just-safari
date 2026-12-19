@@ -3,7 +3,7 @@
 package main
 
 // Just Safari: after the usual prune, every launchd job and app extension whose label, program
-// or (for an .appex) executable does not start with a name in just-safari-keep.txt is removed
+// or (for an .appex) executable does not start with a name in the keep list (justsafari_keep.go) is removed
 // from the job cache, so iOS starts only what Safari was seen to use. The list is the processes
 // that ran when real iOS Safari loaded apple.com (CI runs 50418455482 and 50423605021 in
 // IvanChanPing/iosmaps-rea-macos, removing 1206 of 1385 entries). launchdCoreKeepLabels and
@@ -12,7 +12,6 @@ package main
 // What was removed and kept is written to System/Library/xpc/.launchd.justsafari.
 
 import (
-	_ "embed"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,9 +20,6 @@ import (
 
 	"github.com/blacktop/go-plist"
 )
-
-//go:embed just-safari-keep.txt
-var justSafariKeepText string
 
 func justSafariKeep() []string {
 	var out []string

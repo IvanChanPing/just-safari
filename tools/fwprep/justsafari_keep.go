@@ -1,3 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package main
+
+// justSafariKeepText: the just-Safari keep list (justsafari.go), one process name per line. A Go file and
+// not an embedded .txt: with-apfs.sh builds from a copy of go.mod, go.sum, *.go and aea only.
+const justSafariKeepText = `
 # just-Safari keep list (iOS 27.2.1 24B156 on iDroid): run 50423605021 loaded apple.com with only these
 absd
 AccessibilityCo
@@ -142,3 +149,4 @@ videocodecd
 webprivacyd
 WirelessRadioMa
 WorldClockWidge
+`
