@@ -11,3 +11,11 @@
 - CI: build.yml (fwprep vet+test, then the APK from the official v0.11.0 APK + rebuilt parts, signed with the fixed key
   SHA-256 DC:9C:84:50:...:F0:E8, one release per build); idroid-safari.yml (moved from iosmaps-rea-macos branch idroid-just-safari).
 - Fix (CI run 50513956535): keep list moved from an embedded .txt into justsafari_keep.go; with-apfs.sh builds from a copy holding only *.go, so go:embed found no file.
+
+## 2026-12-19 — download-size research and measurement
+- docs/lazy-download-research.md: how others solve "use only part of a huge image" (SOCI, eStargz, IncFS, debloating
+  paper), research method, answers from fwprep/ikernel/AOSP source, planning method, open questions. Owner target: first
+  download under 1 GB, as small as possible.
+- tools/fwprep/download_measure_test.go + idroid-safari.yml measure step: after a measure session, which pages of each
+  file iOS loaded (mincore), then exactly those bytes fetched again from Apple's IPSW by HTTP range through fwprep's own
+  zip/AEA/APFS readers -> out/download.txt (bytes a fetch-on-first-use download would need) and out/download-ranges.txt.

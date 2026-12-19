@@ -279,6 +279,18 @@ jobs:
           docker logs idroid > out/docker.log 2>&1 || true
           docker stop -t 20 idroid >/dev/null 2>&1 || true
           ls -la out out/shots | tail -60
+      # measure: the deciding number (docs/lazy-download-research.md O1). Which pages of each file iOS loaded
+      # (mincore, before anything else reads the root), then exactly those bytes fetched again from Apple's IPSW by
+      # HTTP range through fwprep's own zip/AEA/APFS readers, counting every byte fetched
+      # (tools/fwprep/download_measure_test.go) -> out/download.txt, out/download-ranges.txt
+      - name: Download size if only used pages were fetched (measure)
+        if: always() && inputs.app == 'measure'
+        run: |
+          [ -f out/t-boot ] || exit 0
+          (cd js/tools/fwprep && ./with-apfs.sh test -c -o "$GITHUB_WORKSPACE/dm.test" .)
+          sudo env JS_ROOT="$D/root" JS_T0="$(cat out/t-boot)" JS_IPSW_URL="$IPSW_URL" JS_OUT="$PWD/out" \
+            "$GITHUB_WORKSPACE/dm.test" -test.run '^TestDownloadMeasure$' -test.v -test.timeout 150m > out/download-run.log 2>&1 || true
+          tail -100 out/download-run.log
       - name: Files iOS read (measure)
         if: always() && inputs.app == 'measure'
         run: |
