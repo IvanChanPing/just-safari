@@ -1,0 +1,70 @@
+# Builds Just Safari (scripts/build-just-safari.sh) on every push to main and publishes each build
+# as its own release (tag v<version>), its APK named just-safari.apk. Free: this repository is public.
+# Signing: one fixed keystore for every build (secrets JUSTSAFARI_KEYSTORE base64 + JUSTSAFARI_KS_PASS),
+# so each build installs over the last one.
+name: Build
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', '.github/workflows/idroid-safari.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  NDK_VERSION: 29.0.14206865
+  UPSTREAM_TAG: v0.11.0
+jobs:
+  # fwprep's own tests and the just-Safari trim's (justsafari_test.go), as iDroid's test.yml runs them.
+  fwprep:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/fwprep/go.mod
+          cache-dependency-path: tools/fwprep/go.sum
+      - name: go vet and test
+        working-directory: tools/fwprep
+        run: |
+          ./with-apfs.sh vet ./...
+          ./with-apfs.sh test ./...
+  apk:
+    needs: fwprep
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchains
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" "ndk;$NDK_VERSION" "platforms;android-37.0" >/dev/null
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/fwprep/go.mod
+          cache-dependency-path: tools/fwprep/go.sum
+      - name: Official iDroid APK and the signing keystore
+        env:
+          KEYSTORE: ${{ secrets.JUSTSAFARI_KEYSTORE }}
+        run: |
+          curl -fsSL -o official.apk "https://github.com/tiann/iDroid/releases/download/$UPSTREAM_TAG/iDroid-$UPSTREAM_TAG.apk"
+          sha256sum official.apk
+          [ -n "$KEYSTORE" ] || { echo "::error::secret JUSTSAFARI_KEYSTORE missing"; exit 1; }
+          echo "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/just-safari.keystore"
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          CODE=$("$BT/aapt2" dump badging official.apk | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
+          echo "VERSION_CODE=$((CODE + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=${UPSTREAM_TAG#v}.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+      - name: APK
+        env:
+          KS_PASS: ${{ secrets.JUSTSAFARI_KS_PASS }}
+        run: OFFICIAL=official.apk KS="$RUNNER_TEMP/just-safari.keystore" scripts/build-just-safari.sh
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/js/just-safari.apk just-safari.apk
+          gh release create "v$VERSION_NAME" just-safari.apk --target "$GITHUB_SHA" --title "Just Safari $VERSION_NAME" \
+            --notes "Built from ${GITHUB_SHA::7} on iDroid $UPSTREAM_TAG. Install just-safari.apk; each build installs over the last (same key)."

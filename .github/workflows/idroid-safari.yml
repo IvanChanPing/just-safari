@@ -1,0 +1,187 @@
+# idroid-safari — boots real iOS 27.2.1 with iDroid (github.com/tiann/iDroid, GPL-3.0) on a GitHub arm64 Linux
+# runner (no GPU: Core Animation software rendering), opens Safari, and records every iOS process that runs, so a
+# later run can switch off everything Safari does not use ("just Safari"). Same runner type, firmware URL and
+# 40 GB disk check as iDroid's own CI (.github/workflows/test.yml, job guest).
+# Evidence (artifact idroid-safari): shots/*.png (panel frames), ps-*.txt (every process: pid, ppid, comm, cmdline,
+# exe), docker.log (ikernel + fwprep), machine.txt.
+# keep / drop (optional): globs; jobs and app extensions removed from launchd.plist before boot ("just Safari").
+# Also taps Safari's Apple favorite (page load) and records every panel frame of the address-bar open.
+name: idroid-safari
+on:
+  workflow_dispatch:
+    inputs:
+      keep:
+        description: "just-Safari whitelist (comma separated globs on label / program name / path): every other launchd.plist job and app extension is removed; empty = no whitelist"
+        default: "absd*,AccessibilityCo*,accessoryd*,ACCHWComponentA*,accountsd*,adid*,airplayd*,akd*,amfid*,amsaccountsd*,aonsensed*,appleaccountd*,appprotectiond*,AppSSODaemon*,apsd*,AssetCacheLocat*,assetsd*,assetsubscripti*,AudioConverterS*,audiomxd*,automationmode-*,backboardd*,biomed*,biometrickitd*,bluetoothd*,BrowserEngineKi*,budd*,cameracaptured*,cdpd*,cfprefsd*,chronod*,cloudd*,com.apple.acces*,com.apple.Cloud*,com.apple.datam*,com.apple.MapKi*,com.apple.mobil*,com.apple.Mobil*,com.apple.Neigh*,com.apple.Safar*,com.apple.Strea*,com.apple.WebKi*,configd*,contactsd*,containermanage*,contentlinkingd*,ContextService*,coreauthd*,coreservicesd*,countryd*,cryptexd*,ctkd*,dasd*,destinationd*,diskarbitration*,distnoted*,donotdisturbd*,featureaccessd*,filecoordinatio*,fileproviderd*,followupd*,fontservicesd*,fseventsd*,GeneralMapsWidg*,geod*,GSSCred*,HealthBalanceWi*,HealthCycleTrac*,HealthMedicatio*,HealthMentalHea*,HomeEnergyWidge*,iconservicesage*,identityservice*,idroid-dns*,InputUI*,installcoordina*,installd*,keybagd*,launchd*,linkd*,liveactivitiesd*,localizationswi*,locationd*,lockdownd*,logd*,logd_helper*,lsd*,manageddeviced*,mDNSResponder*,mediaparserd*,mediaplaybackd*,mediaremoted*,misagent*,mobileactivatio*,mobileassetd*,MobileGestaltHe*,MobileSafari*,nanoregistryd*,nanoregistrylau*,nehelper*,newsd*,NewsScoringServ*,notifyd*,nsurlsessiond*,PerfPowerServic*,PerfPowerTeleme*,PersonalHotspot*,PhotosFileProvi*,pkd*,PosterBoard*,powerd*,powerexceptions*,PrintCenterWidg*,profiled*,runningboardd*,SBRendererServi*,ScreenTimeWidge*,searchd*,securityd*,seld*,SetStoreUpdateS*,splashboardd*,Spotlight*,SpringBoard*,STExtractionSer*,swcd*,syncdefaultsd*,systemstatusd*,tccd*,textunderstandi*,timed*,TranslationWidg*,trustd*,TypeToSiriWidge*,UserEventAgent*,UserFontManager*,usermanagerd*,usernotificatio*,ValidUpdater*,videocodecd*,webprivacyd*,WirelessRadioMa*,WorldClockWidge*,dev.idroid.*"
+      drop:
+        description: "blacklist (comma separated globs): matching launchd.plist jobs and app extensions are removed; empty = none"
+        default: ""
+      tag:
+        description: "name for this run's artifact"
+        default: "full"
+      app:
+        description: "safari = Safari + apple.com + address bar; maps = open Apple Maps, wait, pan the map"
+        default: "safari"
+      boot_minutes:
+        description: "minutes to wait after the panel first answers before opening Safari"
+        default: "15"
+jobs:
+  run:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    env:
+      D: ${{ github.workspace }}/work
+      IMG: ghcr.io/tiann/idroid:latest
+      IPSW_URL: https://updates.cdn-apple.com/2026FallFCS/c88fcdd7-5c0b-4f57-81f3-42fc081327fc/iPhone14,7_27.2.1_24B156_Restore.ipsw
+    steps:
+      - name: Machine
+        run: |
+          mkdir -p out/shots "$D/firmware"
+          { uname -a; nproc; free -g; df -h "$GITHUB_WORKSPACE"; grep -m1 Features /proc/cpuinfo; } | tee out/machine.txt
+          [ "$(df --output=avail -BG "$D" | tail -1 | tr -dc 0-9)" -ge 40 ] || { echo "less than 40 GB free" | tee -a out/machine.txt; exit 1; }
+      - name: iDroid tools and image
+        run: |
+          git clone -q --depth 1 https://github.com/tiann/iDroid idroid
+          git -C idroid log -1 --format='iDroid %h %ci' | tee -a out/machine.txt
+          docker pull --platform linux/arm64 "$IMG" | tail -2
+          # iOS internet: iDroid's guest DNS daemon (docs/architecture.md "Guest networking"; Xcode-built, so not in the
+          # image) from the release APK's assets/daemons; docker/entrypoint.sh installs it when mounted at /opt/idroid/guest
+          mkdir -p guest && curl -fsSL -o idroid.apk https://github.com/tiann/iDroid/releases/download/v0.10/iDroid-v0.10.apk
+          unzip -p idroid.apk assets/daemons/idroid-dns > guest/idroid-dns && chmod 755 guest/idroid-dns
+          sha256sum guest/idroid-dns | tee -a out/machine.txt
+      - name: Firmware (Apple CDN)
+        run: |
+          command -v aria2c >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q aria2; }
+          time aria2c -x 8 -s 8 -k 16M --file-allocation=none --max-tries=5 --retry-wait=3 \
+            --console-log-level=warn --summary-interval=0 -d "$D/firmware" -o fw.ipsw "$IPSW_URL"
+          ls -l "$D/firmware/fw.ipsw"
+      - name: Install (fwprep, inside iDroid's image)
+        run: |
+          set -o pipefail
+          # fwprep seeks in the IPSW: open it as a file inside the container (as docker/entrypoint.sh does), not a pipe
+          time docker run --rm --platform linux/arm64 -v "$D:/data" --entrypoint sh "$IMG" -c \
+            'fwprep install -local-ipsw -firmware /data/firmware -root /data/root -ikernel /usr/local/bin/ikernel -device iPhone14,7 < /data/firmware/fw.ipsw' \
+            2>&1 | grep -v '^progress ' | tail -40 | tee out/install.log
+          rm -f "$D/firmware/fw.ipsw"; df -h "$D" | tee -a out/install.log
+      # iDroid's fwprep already strips RunAtLoad from most daemons (launchd.go pruneLaunchdDocFor), so they start on
+      # demand; disabled.plist is rewritten by `fwprep job` (data.go disableDaemonsBut). Removing a job from the pruned
+      # /System/Library/xpc/launchd.plist is what stops launchd registering or spawning it at all, and the boot keeps
+      # that file while its .launchd.pruned stamp is current (launchd.go pruneLaunchdCache). iDroid's own core list
+      # (launchdCoreKeepLabels) and dev.idroid.* jobs are never removed. Every section's table is dumped as evidence.
+      - name: launchd.plist table, and the just-Safari trim
+        env:
+          KEEP: ${{ inputs.keep }}
+          DROP: ${{ inputs.drop }}
+        run: |
+          # sudo resets the environment (env_reset): pass the two lists as sudo VAR=value arguments (run 3e1a370 lost them)
+          sudo KEEP="$KEEP" DROP="$DROP" python3 - "$D/root" idroid/tools/fwprep/launchd.go <<'PY' | tee out/trim.log
+          import plistlib, sys, os, re, hashlib, fnmatch
+          root, src = sys.argv[1], sys.argv[2]
+          p = os.path.join(root, "System/Library/xpc/launchd.plist")
+          doc = plistlib.load(open(p, "rb"))
+          core = set(re.findall(r'"([^"]+)":\s*true', open(src).read().split("var launchdCoreKeepLabels")[1].split("\n}")[0]))
+          keep = [k.strip() for k in os.environ.get("KEEP", "").split(",") if k.strip()]
+          drop = [k.strip() for k in os.environ.get("DROP", "").split(",") if k.strip()]
+          def info(key, job):
+              lbl = job.get("Label", "") if isinstance(job, dict) else ""
+              pa = (job.get("ProgramArguments") or [""]) if isinstance(job, dict) else [""]
+              prog = (job.get("Program") if isinstance(job, dict) else None) or (pa[0] if pa else "") or ""
+              return lbl, prog, os.path.basename(prog) or os.path.basename(key.rstrip("/"))
+          def appex_exec(key):
+              # AppExtensions are keyed by bundle folder (WebContentExtension.appex) but run under their executable name
+              # (com.apple.WebKit.WebContent): read CFBundleExecutable so process-name keep globs match (run 50415031612)
+              # system extensions may sit in the OS cryptex (ikernel log: /private/preboot/Cryptexes/OS/System/...)
+              for base_dir in (root, os.path.join(root, "private/preboot/Cryptexes/OS")):
+                  try: return plistlib.load(open(os.path.join(base_dir, key.lstrip("/"), "Info.plist"), "rb")).get("CFBundleExecutable", "")
+                  except Exception: pass
+              return ""
+          def hit(lst, key, lbl, prog, base):
+              ex = appex_exec(key) if key.endswith(".appex") else ""
+              return any(fnmatch.fnmatchcase(x, k) for k in lst for x in (lbl, base, prog, key, ex) if x)
+          print("core keep labels from iDroid source:", len(core))
+          print("sections:", {k: (type(v).__name__, len(v) if hasattr(v, "__len__") else "") for k, v in doc.items()})
+          removed, kept = [], []
+          with open("out/launchd-table.txt", "w") as t:
+              for sec, tab in doc.items():
+                  # only the job tables: SystemLibraryTreeState is launchd's cached framework/XPC metadata (iDroid
+                  # tools/fwprep/macos.go:937) and Symlinks maps frameworks; trimming them crashed boot (run 50395446658)
+                  if not isinstance(tab, dict) or sec not in ("LaunchDaemons", "AppExtensions"): continue
+                  for key in list(tab):
+                      lbl, prog, base = info(key, tab[key])
+                      prot = lbl in core or lbl.startswith("dev.idroid.") or key.split("/")[-1].startswith("dev.idroid.")
+                      gone = not prot and ((keep and not hit(keep, key, lbl, prog, base)) or (drop and hit(drop, key, lbl, prog, base)))
+                      ex = appex_exec(key) if key.endswith(".appex") else ""
+                      t.write(f"{sec}\t{'REMOVED' if gone else ('core' if prot else 'kept')}\t{lbl}\t{base}\t{prog}\t{key}\t{ex}\n")
+                      if gone: removed.append((sec, lbl or key, base)); del tab[key]
+                      else: kept.append((sec, lbl or key, base))
+          print("removed", len(removed), "kept", len(kept))
+          for s, l, b in kept: print("KEPT", s, l, b)
+          if keep or drop:
+              out = plistlib.dumps(doc, fmt=plistlib.FMT_BINARY)
+              open(p, "wb").write(out)
+              open(os.path.join(os.path.dirname(p), ".launchd.sha256"), "w").write(hashlib.sha256(out).hexdigest() + "\n")
+              back = plistlib.load(open(p, "rb"))
+              print("written; read back:", {k: len(v) for k, v in back.items() if isinstance(v, dict)})
+          PY
+      - name: Boot iOS, open Safari, record processes
+        run: |
+          snap() {  # every process in the container: pid ppid comm | cmdline | exe
+            docker exec idroid sh -c 'for p in /proc/[0-9]*; do n=${p#/proc/}; c=$(cat $p/comm 2>/dev/null); a=$(tr "\0" " " < $p/cmdline 2>/dev/null); e=$(readlink $p/exe 2>/dev/null); pp=$(awk "/^PPid/{print \$2}" $p/status 2>/dev/null); echo "$n $pp $c | $a | $e"; done' > "out/ps-$1.txt" 2>&1
+            echo "$1: $(wc -l < out/ps-$1.txt) processes"
+          }
+          shot() { timeout 40 python3 idroid/tools/panel.py shot "out/shots/$1.png" >/dev/null 2>&1 && echo "shot $1" || echo "shot $1 failed"; }
+          docker run -d --name idroid --platform linux/arm64 --security-opt seccomp=unconfined \
+            -p 127.0.0.1:27042:27042 -p 127.0.0.1:8080:8080 -v "$D:/data" -v "$PWD/guest/idroid-dns:/opt/idroid/guest/idroid-dns:ro" "$IMG"
+          t0=$(date +%s); up=0
+          for i in $(seq 1 60); do   # up to 60 min for the panel link to answer
+            if timeout 40 python3 idroid/tools/panel.py shot "out/shots/first.png" >/dev/null 2>&1; then up=1; break; fi
+            docker ps -q -f name=idroid | grep -q . || { echo "container exited"; break; }
+            sleep 60
+          done
+          echo "panel up=$up after $(( $(date +%s) - t0 )) s" | tee out/timeline.txt
+          [ "$up" = 1 ] || exit 0
+          for i in $(seq 1 ${{ inputs.boot_minutes }}); do sleep 60; shot "boot-$(printf %02d $i)"; done
+          snap home
+          shot home
+          if [ "${{ inputs.app }}" = maps ]; then
+            # Maps: 4th column, 2nd app row of the home page (run 50390737963 home.png: x 989/1170, y 1205/2532)
+            timeout 40 python3 idroid/tools/panel.py tap 0.845 0.476 >/dev/null 2>&1; echo "tapped Maps at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+            for i in 1 2 3 4 5 6 7 8; do sleep 30; shot "maps-$i"; done
+            snap maps
+            # pan the map (drag right-to-left in the upper half), then let new tiles arrive
+            timeout 40 python3 idroid/tools/panel.py swipe 0.75 0.35 0.25 0.30 0.6 >/dev/null 2>&1; echo "panned at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+            for i in 1 2 3 4; do sleep 30; shot "pan-$i"; done
+            snap pan
+            echo "done at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+            exit 0
+          fi
+          # Safari: second icon of the default iPhone dock (Phone, Safari, Messages, Music)
+          timeout 40 python3 idroid/tools/panel.py tap 0.385 0.935 >/dev/null 2>&1; echo "tapped dock 2 at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+          for i in 1 2 3 4 5 6; do sleep 30; shot "safari-$i"; done
+          snap safari
+          # page load: the "Apple" tile in Start Page Favorites (run 50385666780 safari-6.png: x 155/1170, y 1530/2532)
+          timeout 40 python3 idroid/tools/panel.py tap 0.133 0.604 >/dev/null 2>&1; echo "tapped Apple favorite at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+          for i in 1 2 3 4; do sleep 30; shot "page-$i"; done
+          snap page
+          # page menu (the lines icon left of the address, run 50390737963 page-4.png x 345/1170, y 2360/2532): find Show Reader
+          timeout 40 python3 idroid/tools/panel.py tap 0.295 0.932 >/dev/null 2>&1; sleep 3; shot pagemenu
+          timeout 40 python3 idroid/tools/panel.py tap 0.5 0.15 >/dev/null 2>&1; sleep 3; shot pagemenu-closed
+          # the real iOS address-bar open: every panel frame while the bottom bar's centre is tapped
+          mkdir -p out/barframes
+          timeout 60 python3 idroid/tools/panel.py rec tap 0.5 0.93 sleep 3 save out/barframes >> out/timeline.txt 2>&1 || echo "bar rec failed" >> out/timeline.txt
+          shot bar-open
+          # first-use keyboard tip sheet ("Continue", run 50390737963 bar-open.png x 585/1170, y 2387/2532)
+          timeout 40 python3 idroid/tools/panel.py tap 0.5 0.943 >/dev/null 2>&1; sleep 3; shot bar-tip-closed
+          echo "done at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+      - name: Logs
+        if: always()
+        run: |
+          docker logs idroid > out/docker.log 2>&1 || true
+          docker stop -t 20 idroid >/dev/null 2>&1 || true
+          ls -la out out/shots | tail -60
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: idroid-safari-${{ inputs.tag }}
+          path: out/
+          retention-days: 7

@@ -13,8 +13,8 @@
     <string name="back">Quay lại</string>
     <string name="retry">Kiểm tra lại</string>
 
-    <string name="welcome_title">Chào mừng đến với iDroid</string>
-    <string name="welcome_body">iDroid chạy iOS, hệ điều hành của iPhone, ngay bên trong ứng dụng này.</string>
+    <string name="welcome_title">Chào mừng đến với Just Safari</string>
+    <string name="welcome_body">Just Safari chạy iOS, hệ điều hành của iPhone, ngay bên trong ứng dụng này.</string>
     <string name="welcome_note">Firmware được tải từ máy chủ Apple và chuẩn bị một lần; bạn có thể rời ứng dụng trong lúc đó. Đây là phần mềm của Apple: khi tải xuống, bạn đồng ý sử dụng theo giấy phép của Apple.</string>
     <string name="welcome_start">Bắt đầu</string>
     <string name="welcome_choose">Chọn hệ thống muốn chạy. Các hệ thống khác có thể thêm sau trong Cài đặt.</string>
@@ -80,13 +80,13 @@
     <string name="phantom_adb_xiaomi">Trên điện thoại Xiaomi, Redmi và POCO, hãy bật thêm <b>Gỡ lỗi USB (Cài đặt bảo mật)</b> trong Tùy chọn nhà phát triển trước; nếu không lệnh cuối sẽ bị từ chối.</string>
     <string name="phantom_adb_note">Ứng dụng không thể đọc trực tiếp giới hạn do ADB đặt. Khởi động lại máy có thể đặt lại giới hạn; nếu iOS bị tắt sau khi khởi động lại, hãy chạy lại lệnh.</string>
     <string name="battery_item">Tối ưu hóa pin</string>
-    <string name="battery_off">Đã tắt cho iDroid</string>
+    <string name="battery_off">Đã tắt cho Just Safari</string>
     <string name="battery_on">Đang bật: Android có thể tắt tải xuống hoặc dừng iOS khi chạy nền</string>
     <string name="battery_allow">Cho phép chạy nền</string>
     <string name="vendor_hint">Trên một số máy (Xiaomi, Huawei, OPPO, vivo…), hãy cho phép thêm quyền tự khởi động và chạy nền trong cài đặt ứng dụng hệ thống.</string>
 
     <string name="firmware_title">Firmware iOS</string>
-    <string name="firmware_body">%5$s %1$s (%2$s) cho %3$s, từ máy chủ Apple: cần tải %4$s, chỉ gồm các phần iDroid dùng.</string>
+    <string name="firmware_body">%5$s %1$s (%2$s) cho %3$s, từ máy chủ Apple: cần tải %4$s, chỉ gồm các phần Just Safari dùng.</string>
     <string name="firmware_installed">Firmware đã được cài đặt.</string>
     <string name="firmware_metered">Đây là kết nối có tính phí dữ liệu (dữ liệu di động?). Dung lượng tải là %1$s.</string>
     <string name="firmware_download">Tải xuống</string>
@@ -128,8 +128,8 @@
     <string name="staging_failed">Vẫn còn một số tệp tạm. Hãy thử xóa lại.</string>
 
     <string name="first_boot_title">Lần khởi động đầu tiên</string>
-    <string name="first_boot_body">Lần khởi động đầu tiên của iOS sẽ xây dựng danh sách ứng dụng và Màn hình chính. Việc này mất <b>khoảng một phút</b>. Các lần sau sẽ nhanh hơn.\n\n• Giữ iDroid mở và sáng màn hình. Không vuốt đóng khỏi đa nhiệm để tránh gián đoạn thiết lập.\n• Nên cắm sạc vì quá trình này dùng nhiều CPU.\n• Cử chỉ quay lại từ cạnh trái Android tương ứng quay lại trên iOS. Phím âm lượng hoạt động như trên iPhone.</string>
-    <string name="first_boot_body_mac">Lần khởi động đầu tiên của macOS sẽ vào LoginWindow và dựng phiên desktop. Việc này mất <b>khoảng một phút</b>. Các lần sau sẽ nhanh hơn.\n\n• Đăng nhập ở LoginWindow với tài khoản <b>darwin</b> và mật khẩu ban đầu <b>darwin</b>.\n• Mặc định cảm ứng trực tiếp trên màn hình. Kéo xuống (hoặc chạm) thanh nhỏ ở giữa cạnh trên để mở thanh công cụ Mac và chuyển trực tiếp giữa cảm ứng gốc và chế độ <b>Trackpad</b> (một ngón di chuyển con trỏ, chạm để nhấp, giữ nửa giây rồi kéo, hai ngón nhấp phải hoặc cuộn).\n• Mở bàn phím Android và phím bổ trợ Mac từ thanh trên cùng hoặc nút <b>⌨</b> nổi ở góc dưới bên phải (có thể ẩn trong Cài đặt).\n• Giữ iDroid mở và sáng màn hình. Nên cắm sạc vì quá trình này dùng nhiều CPU.</string>
+    <string name="first_boot_body">Lần khởi động đầu tiên của iOS sẽ xây dựng danh sách ứng dụng và Màn hình chính. Việc này mất <b>khoảng một phút</b>. Các lần sau sẽ nhanh hơn.\n\n• Giữ Just Safari mở và sáng màn hình. Không vuốt đóng khỏi đa nhiệm để tránh gián đoạn thiết lập.\n• Nên cắm sạc vì quá trình này dùng nhiều CPU.\n• Cử chỉ quay lại từ cạnh trái Android tương ứng quay lại trên iOS. Phím âm lượng hoạt động như trên iPhone.</string>
+    <string name="first_boot_body_mac">Lần khởi động đầu tiên của macOS sẽ vào LoginWindow và dựng phiên desktop. Việc này mất <b>khoảng một phút</b>. Các lần sau sẽ nhanh hơn.\n\n• Đăng nhập ở LoginWindow với tài khoản <b>darwin</b> và mật khẩu ban đầu <b>darwin</b>.\n• Mặc định cảm ứng trực tiếp trên màn hình. Kéo xuống (hoặc chạm) thanh nhỏ ở giữa cạnh trên để mở thanh công cụ Mac và chuyển trực tiếp giữa cảm ứng gốc và chế độ <b>Trackpad</b> (một ngón di chuyển con trỏ, chạm để nhấp, giữ nửa giây rồi kéo, hai ngón nhấp phải hoặc cuộn).\n• Mở bàn phím Android và phím bổ trợ Mac từ thanh trên cùng hoặc nút <b>⌨</b> nổi ở góc dưới bên phải (có thể ẩn trong Cài đặt).\n• Giữ Just Safari mở và sáng màn hình. Nên cắm sạc vì quá trình này dùng nhiều CPU.</string>
     <string name="first_boot_start">Khởi động iOS</string>
     <string name="first_boot_no_firmware">Chưa cài đặt firmware.</string>
 
@@ -162,7 +162,7 @@
     <string name="helper_update">Cập nhật trợ lý</string>
     <string name="helper_remove">Gỡ cài đặt</string>
     <string name="helper_offline">Hãy khởi động iOS trước khi gỡ trình trợ lý</string>
-    <string name="share_pending">Đang cài đặt trên iOS. Vui lòng chờ biểu tượng iDroid xuất hiện.</string>
+    <string name="share_pending">Đang cài đặt trên iOS. Vui lòng chờ biểu tượng Just Safari xuất hiện.</string>
     <string name="share_failed">Không thể tải iDroid Assistant</string>
     <string name="ipa_no_picker">Không có trình chọn tệp khả dụng.</string>
     <string name="ipa_invalid_selection">Không thể đọc mục đã chọn. Hãy chọn tệp IPA cục bộ.</string>
@@ -170,7 +170,7 @@
     <string name="ipa_not_ipa">Hãy chọn tệp IPA hoặc TIPA: %1$s</string>
     <string name="ipa_not_zip">%1$s không phải tệp IPA (không phải tệp nén ZIP).</string>
     <string name="ipa_no_payload">%1$s không chứa ứng dụng nào (thiếu thư mục Payload).</string>
-    <string name="ipa_no_ios">Hãy thiết lập iOS trong iDroid trước.</string>
+    <string name="ipa_no_ios">Hãy thiết lập iOS trong Just Safari trước.</string>
     <string name="ipa_storage_full">Hết dung lượng khi giải nén IPA. Hãy giải phóng dung lượng rồi thử lại.</string>
     <string name="ipa_no_space">Không đủ dung lượng: cần %1$s, còn trống %2$s.</string>
     <string name="ipa_phone_only">Ứng dụng chỉ cài được trên iPhone hoặc iPad: hãy chuyển sang một trong hai trong Cài đặt trước.</string>
@@ -199,7 +199,7 @@
     <string name="settings_language">Ngôn ngữ</string>
     <string name="settings_language_app">Ngôn ngữ ứng dụng</string>
     <string name="settings_language_system">Mặc định hệ thống</string>
-    <string name="settings_language_note">Giao diện iDroid sử dụng ngôn ngữ này.</string>
+    <string name="settings_language_note">Giao diện Just Safari sử dụng ngôn ngữ này.</string>
     <string name="settings_language_guest">Ngôn ngữ hệ thống khách</string>
     <string name="settings_language_guest_system">Theo Android</string>
     <string name="settings_language_guest_note">Hệ thống khách dùng ngôn ngữ này từ lần khởi động tiếp theo.</string>
@@ -231,14 +231,14 @@
     <string name="settings_status_room_off">Hình ảnh chạm sát cạnh trên; Android có thể bắt nhầm thao tác vuốt/chạm ở đó</string>
     <string name="location_access">Quyền vị trí Android</string>
     <string name="location_allowed">Đã cho phép. Mỗi ứng dụng vẫn cần được cấp quyền bên trong hệ thống khách.</string>
-    <string name="location_denied">Đang tắt. Để dùng vị trí trong Bản đồ, mở Quyền → Vị trí và cho phép khi dùng iDroid.</string>
+    <string name="location_denied">Đang tắt. Để dùng vị trí trong Bản đồ, mở Quyền → Vị trí và cho phép khi dùng Just Safari.</string>
     <string name="settings_audio_effects">Hiệu ứng âm thanh hệ thống</string>
     <string name="settings_audio_effects_on">Định tuyến âm thanh khách qua bộ trộn thông thường để thiết bị áp dụng hiệu ứng hệ thống (như Dolby Atmos / âm thanh không gian nếu được hỗ trợ). Hãy tắt nếu thấy lệch nhịp rung.</string>
     <string name="settings_audio_effects_off">Đường độ trễ thấp (mặc định), giữ nhạc chuông và rung đồng bộ</string>
     <string name="settings_camera">Camera iPhone</string>
     <string name="settings_camera_detail">Tắt để giảm sử dụng RAM và GPU khi không cần camera. Áp dụng từ lần khởi động iOS tiếp theo.</string>
-    <string name="bluetooth_permission_off">Để tìm thiết bị Bluetooth trong iOS, hãy cấp quyền Thiết bị lân cận cho iDroid trong cài đặt Android, rồi bật lại Bluetooth trong iOS.</string>
-    <string name="camera_permission_off">Hãy cấp quyền camera cho iDroid trong cài đặt ứng dụng Android.</string>
+    <string name="bluetooth_permission_off">Để tìm thiết bị Bluetooth trong iOS, hãy cấp quyền Thiết bị lân cận cho Just Safari trong cài đặt Android, rồi bật lại Bluetooth trong iOS.</string>
+    <string name="camera_permission_off">Hãy cấp quyền camera cho Just Safari trong cài đặt ứng dụng Android.</string>
     <string name="camera_wide">Ưu tiên góc siêu rộng</string>
     <string name="camera_wide_detail">Dùng góc rộng nhất ở lần mở camera sau iPhone tiếp theo. Nhãn mức thu phóng trong iOS giữ nguyên.</string>
     <string name="settings_pip">Hình trong hình (PiP)</string>
@@ -271,9 +271,9 @@
     <string name="settings_delete_system_failed">Không thể xóa toàn bộ hệ thống.</string>
     <string name="settings_delete_system_installing">Đang cài đặt một ứng dụng. Hãy thử lại khi hoàn tất.</string>
     <string name="settings_shutdown_all">Tắt toàn bộ phiên đang chạy</string>
-    <string name="settings_shutdown_all_detail">Dừng mọi hệ thống iDroid đang chạy và đóng ứng dụng để giải phóng RAM</string>
+    <string name="settings_shutdown_all_detail">Dừng mọi hệ thống Just Safari đang chạy và đóng ứng dụng để giải phóng RAM</string>
     <string name="settings_shutdown_all_confirm">Tắt toàn bộ phiên đang chạy?</string>
-    <string name="settings_shutdown_all_confirm_detail">Mọi hệ thống iDroid đang chạy sẽ dừng và ứng dụng sẽ đóng. Ứng dụng và dữ liệu đã cài vẫn giữ nguyên.</string>
+    <string name="settings_shutdown_all_confirm_detail">Mọi hệ thống Just Safari đang chạy sẽ dừng và ứng dụng sẽ đóng. Ứng dụng và dữ liệu đã cài vẫn giữ nguyên.</string>
     <string name="settings_shutdown_all_action">Tắt ngay</string>
     <string name="settings_mac_touch">Cảm ứng macOS</string>
     <string name="settings_mac_touchscreen">Màn hình cảm ứng gốc</string>
@@ -318,11 +318,11 @@
     <string name="logs_collecting">Đang thu thập nhật ký…</string>
     <string name="logs_failed">Không thể thu thập nhật ký: %1$s</string>
     <string name="settings_licenses">Giấy phép</string>
-    <string name="about_body">iDroid chạy hệ điều hành của iPhone (iOS) bên trong một ứng dụng Android, trực tiếp trên bộ xử lý của thiết bị.</string>
+    <string name="about_body">Just Safari chạy hệ điều hành của iPhone (iOS) bên trong một ứng dụng Android, trực tiếp trên bộ xử lý của thiết bị.</string>
     <string name="about_site">Trang chủ</string>
     <string name="about_source">Mã nguồn</string>
     <string name="about_releases">Tất cả bản phát hành</string>
-    <string name="about_firmware">Firmware iOS là phần mềm của Apple, được tải từ máy chủ Apple và dùng theo giấy phép của Apple; iDroid không chứa firmware này. iDroid không liên kết với Apple hay Google.</string>
+    <string name="about_firmware">Firmware iOS là phần mềm của Apple, được tải từ máy chủ Apple và dùng theo giấy phép của Apple; Just Safari không chứa firmware này. Just Safari không liên kết với Apple hay Google.</string>
     <string name="about_trademark">Tên iDroid và biểu tượng thuộc về dự án: giấy phép mã nguồn không cấp quyền sử dụng chúng (xem TRADEMARKS.md).</string>
     <string name="licenses_body">iDroid là phần mềm tự do: bạn có thể phân phối lại và sửa đổi theo giấy phép GNU General Public License phiên bản 3 hoặc mới hơn. Phần mềm không đi kèm bảo hành.</string>
     <string name="licenses_gpl">GNU General Public License</string>
@@ -332,7 +332,7 @@
     <string name="licenses_missing">Bản dựng này không có %1$s.</string>
 
     <!-- Phiên bản mới (UpdateCheck). -->
-    <string name="update_title">Đã có iDroid %1$s (bạn đang dùng %2$s)</string>
+    <string name="update_title">Đã có Just Safari %1$s (bạn đang dùng %2$s)</string>
     <string name="update_title_beta">Đã có bản beta %1$s (bạn đang dùng %2$s)</string>
     <string name="update_no_notes">Bản phát hành này không có ghi chú.</string>
     <string name="update_download">Tải xuống</string>
@@ -384,14 +384,14 @@
     <string name="settings_sileo_detail">Tải và cài đặt công cụ CLI Procursus, dpkg/apt và Sileo dưới /var/jb</string>
     <string name="settings_sileo_confirm">Bật Sileo?</string>
     <string name="settings_sileo_enable">Bật</string>
-    <string name="settings_sileo_warning">Chỉ dùng cho mục đích học tập. Sileo mặc định tắt. Sileo và Procursus không thuộc iDroid: bật lên sẽ tải chúng (khoảng 23 MB) từ dự án gốc (github.com/Sileo và apt.procurs.us) theo giấy phép riêng của họ và cài ở lần khởi động tiếp theo. Bật lại sẽ dùng môi trường cũ mà không khôi phục gói đã gỡ. Chỉ cài các gói đáng tin cậy vì chúng có thể chạy tập lệnh và sửa tệp hệ thống khách.\n\nNạp tweak cần công tắc riêng và injector đã cài. Tắt Sileo vẫn giữ nguyên gói và biểu tượng đã cài.</string>
+    <string name="settings_sileo_warning">Chỉ dùng cho mục đích học tập. Sileo mặc định tắt. Sileo và Procursus không thuộc Just Safari: bật lên sẽ tải chúng (khoảng 23 MB) từ dự án gốc (github.com/Sileo và apt.procurs.us) theo giấy phép riêng của họ và cài ở lần khởi động tiếp theo. Bật lại sẽ dùng môi trường cũ mà không khôi phục gói đã gỡ. Chỉ cài các gói đáng tin cậy vì chúng có thể chạy tập lệnh và sửa tệp hệ thống khách.\n\nNạp tweak cần công tắc riêng và injector đã cài. Tắt Sileo vẫn giữ nguyên gói và biểu tượng đã cài.</string>
     <string name="settings_sileo_downloading">Đang tải Sileo và Procursus… %1$d%%</string>
     <string name="settings_sileo_download_failed">Không thể tải Sileo và Procursus. Sileo vẫn đang tắt.\n\n%1$s</string>
     <string name="settings_tweaks">Bật nạp tweak</string>
     <string name="settings_tweaks_detail">Nạp các tweak đã cài vào SpringBoard, ứng dụng khách và các daemon hệ thống ở lần khởi động tiếp theo</string>
     <string name="settings_tweaks_confirm">Bật nạp tweak?</string>
     <string name="settings_tweaks_enable">Bật nạp tweak</string>
-    <string name="settings_tweaks_warning">Mặc định tắt. Cài đặt có hiệu lực ở lần khởi động tiếp theo và chỉ nạp tweak khi đã cài injector tương thích. Tweak chạy bên trong SpringBoard, ứng dụng khách và daemon hệ thống nên có thể đọc hoặc sửa dữ liệu, gây crash hoặc làm hệ thống không khởi động được. Chỉ cài tweak bạn tin tưởng và hỗ trợ phiên bản iOS này.\n\nSau khi SpringBoard lỗi liên tục, iDroid sẽ thử khởi động không kèm tweak và hiển thị thông báo chế độ an toàn; cách này không phải lúc nào cũng khắc phục được. Để khôi phục, tắt công tắc này, khởi động lại hệ thống khách rồi gỡ tweak lỗi trong Sileo. Tắt công tắc không gỡ gói hay hoàn tác thay đổi của chúng.</string>
+    <string name="settings_tweaks_warning">Mặc định tắt. Cài đặt có hiệu lực ở lần khởi động tiếp theo và chỉ nạp tweak khi đã cài injector tương thích. Tweak chạy bên trong SpringBoard, ứng dụng khách và daemon hệ thống nên có thể đọc hoặc sửa dữ liệu, gây crash hoặc làm hệ thống không khởi động được. Chỉ cài tweak bạn tin tưởng và hỗ trợ phiên bản iOS này.\n\nSau khi SpringBoard lỗi liên tục, Just Safari sẽ thử khởi động không kèm tweak và hiển thị thông báo chế độ an toàn; cách này không phải lúc nào cũng khắc phục được. Để khôi phục, tắt công tắc này, khởi động lại hệ thống khách rồi gỡ tweak lỗi trong Sileo. Tắt công tắc không gỡ gói hay hoàn tác thay đổi của chúng.</string>
     <string name="safemode_channel">Cảnh báo chế độ an toàn</string>
     <string name="safemode_title">Đã khởi động ở chế độ an toàn</string>
     <string name="safemode_body_culprit">SpringBoard bị lỗi liên tục khi bật tweak nên tweak đã tạm thời bị vô hiệu hóa.\n\nTweak nghi gây lỗi: %1$s\n\nMở Sileo để gỡ tweak này.</string>

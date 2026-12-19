@@ -13,8 +13,8 @@
     <string name="back">رجوع</string>
     <string name="retry">التحقق مرة أخرى</string>
 
-    <string name="welcome_title">مرحبًا بك في iDroid</string>
-    <string name="welcome_body">يشغّل iDroid نظام iOS، نظام تشغيل iPhone، داخل هذا التطبيق.</string>
+    <string name="welcome_title">مرحبًا بك في Just Safari</string>
+    <string name="welcome_body">يشغّل Just Safari نظام iOS، نظام تشغيل iPhone، داخل هذا التطبيق.</string>
     <string name="welcome_note">تُنزَّل البرامج الثابتة من خوادم Apple وتُجهَّز مرة واحدة؛ ويمكنك مغادرة التطبيق في أثناء ذلك. إنها برمجيات Apple: وبتنزيلها توافق على استخدامها وفق ترخيص Apple.</string>
     <string name="welcome_start">ابدأ</string>
     <string name="welcome_choose">اختر ما تريد تشغيله. يمكن إضافة الأنظمة الأخرى لاحقًا من الإعدادات.</string>
@@ -80,13 +80,13 @@
     <string name="phantom_adb_xiaomi">في هواتف Xiaomi وRedmi وPOCO، شغّل أولًا <b>تصحيح أخطاء USB (إعدادات الأمان)</b> في خيارات المطورين: فبدونه يُرفض الأمر الأخير.</string>
     <string name="phantom_adb_note">لا يستطيع التطبيق قراءة الحد الذي يضبطه ADB. قد تُلغيه إعادة تشغيل الجهاز؛ فإذا توقف iOS بعد إعادة التشغيل، فنفّذ الأوامر مرة أخرى.</string>
     <string name="battery_item">تحسين البطارية</string>
-    <string name="battery_off">متوقف لـ iDroid</string>
+    <string name="battery_off">متوقف لـ Just Safari</string>
     <string name="battery_on">مفعّل: قد يوقف Android التنزيل أو iOS في الخلفية</string>
     <string name="battery_allow">السماح بالتشغيل في الخلفية</string>
-    <string name="vendor_hint">في بعض الهواتف (Xiaomi وHuawei وOPPO وvivo…) اسمح أيضًا لـ iDroid بالتشغيل التلقائي وبالعمل في الخلفية من إعدادات التطبيقات في النظام.</string>
+    <string name="vendor_hint">في بعض الهواتف (Xiaomi وHuawei وOPPO وvivo…) اسمح أيضًا لـ Just Safari بالتشغيل التلقائي وبالعمل في الخلفية من إعدادات التطبيقات في النظام.</string>
 
     <string name="firmware_title">البرامج الثابتة لنظام iOS</string>
-    <string name="firmware_body">%5$s %1$s (%2$s) لجهاز %3$s، من خوادم Apple: %4$s للتنزيل، وتشمل الأجزاء التي يستخدمها iDroid فقط.</string>
+    <string name="firmware_body">%5$s %1$s (%2$s) لجهاز %3$s، من خوادم Apple: %4$s للتنزيل، وتشمل الأجزاء التي يستخدمها Just Safari فقط.</string>
     <string name="firmware_installed">البرامج الثابتة مثبَّتة.</string>
     <string name="firmware_metered">هذا اتصال محدود (بيانات الجوال؟). حجم التنزيل %1$s.</string>
     <string name="firmware_download">تنزيل</string>
@@ -129,8 +129,8 @@
 
 
     <string name="first_boot_title">التشغيل الأول</string>
-    <string name="first_boot_body">في التشغيل الأول لنظام iOS يُبنى سجل التطبيقات والشاشة الرئيسية. ويستغرق ذلك <b>نحو دقيقة</b>. التشغيلات اللاحقة أسرع.\n\n• أبقِ iDroid مفتوحًا والشاشة مضاءة. لا تُزِله من التطبيقات الحديثة بالسحب: فقد يقطع ذلك الإعداد.\n• يُفضَّل توصيله بالشاحن: فهو يُجهد المعالج.\n• إيماءة الرجوع في Android من الحافة اليسرى هي الرجوع في iOS. ومفاتيح الصوت هي مفاتيح iPhone.</string>
-    <string name="first_boot_body_mac">في التشغيل الأول يُقلع macOS إلى LoginWindow ويبني جلسة سطح المكتب. ويستغرق ذلك <b>نحو دقيقة</b>. التشغيلات اللاحقة أسرع.\n\n• سجّل الدخول في LoginWindow بالحساب <b>darwin</b> وكلمة المرور الأولية <b>darwin</b>.\n• يعمل اللمس مباشرة على الشاشة افتراضيًا. اسحب لأسفل (أو انقر) لسان النتوء الصغير أعلى المنتصف لفتح شريط Mac والتبديل مباشرةً بين اللمس الأصلي ووضع <b>لوحة اللمس</b> (إصبع واحد يحرّك المؤشر، والنقر للضغط، والضغط نصف ثانية ثم الانزلاق للسحب، وإصبعان للنقر الأيمن أو التمرير).\n• افتح لوحة مفاتيح Android ومفاتيح التعديل في Mac من الشريط العلوي أو من زر <b>⌨</b> العائم في الزاوية السفلية اليمنى (ويمكن إخفاؤه من الإعدادات).\n• أبقِ iDroid مفتوحًا والشاشة مضاءة. يُفضَّل توصيله بالشاحن: فهو يُجهد المعالج.</string>
+    <string name="first_boot_body">في التشغيل الأول لنظام iOS يُبنى سجل التطبيقات والشاشة الرئيسية. ويستغرق ذلك <b>نحو دقيقة</b>. التشغيلات اللاحقة أسرع.\n\n• أبقِ Just Safari مفتوحًا والشاشة مضاءة. لا تُزِله من التطبيقات الحديثة بالسحب: فقد يقطع ذلك الإعداد.\n• يُفضَّل توصيله بالشاحن: فهو يُجهد المعالج.\n• إيماءة الرجوع في Android من الحافة اليسرى هي الرجوع في iOS. ومفاتيح الصوت هي مفاتيح iPhone.</string>
+    <string name="first_boot_body_mac">في التشغيل الأول يُقلع macOS إلى LoginWindow ويبني جلسة سطح المكتب. ويستغرق ذلك <b>نحو دقيقة</b>. التشغيلات اللاحقة أسرع.\n\n• سجّل الدخول في LoginWindow بالحساب <b>darwin</b> وكلمة المرور الأولية <b>darwin</b>.\n• يعمل اللمس مباشرة على الشاشة افتراضيًا. اسحب لأسفل (أو انقر) لسان النتوء الصغير أعلى المنتصف لفتح شريط Mac والتبديل مباشرةً بين اللمس الأصلي ووضع <b>لوحة اللمس</b> (إصبع واحد يحرّك المؤشر، والنقر للضغط، والضغط نصف ثانية ثم الانزلاق للسحب، وإصبعان للنقر الأيمن أو التمرير).\n• افتح لوحة مفاتيح Android ومفاتيح التعديل في Mac من الشريط العلوي أو من زر <b>⌨</b> العائم في الزاوية السفلية اليمنى (ويمكن إخفاؤه من الإعدادات).\n• أبقِ Just Safari مفتوحًا والشاشة مضاءة. يُفضَّل توصيله بالشاحن: فهو يُجهد المعالج.</string>
     <string name="first_boot_start">تشغيل iOS</string>
     <string name="first_boot_no_firmware">البرامج الثابتة غير مثبَّتة بعد.</string>
 
@@ -140,7 +140,7 @@
 
     <string name="notification_channel">تنزيل البرامج الثابتة</string>
     <string name="notification_title">جارٍ تنزيل البرامج الثابتة لنظام iOS</string>
-    <!-- Installing an IPA file shared to iDroid or opened with it (InstallActivity, Installer). -->
+    <!-- Installing an IPA file shared to Just Safari or opened with it (InstallActivity, Installer). -->
     <string name="ipa_pick">تثبيت ملف IPA</string>
     <string name="ipa_pick_detail">اختر ملف ‎.ipa أو ‎.tipa محليًا لتثبيته في %1$s</string>
     <string name="share_install">iDroid Assistant</string>
@@ -162,7 +162,7 @@
     <string name="helper_update">تحديث المساعد</string>
     <string name="helper_remove">إلغاء التثبيت</string>
     <string name="helper_offline">شغّل iOS قبل إلغاء تثبيت المساعد</string>
-    <string name="share_pending">جارٍ التثبيت في iOS. انتظر ظهور أيقونة iDroid.</string>
+    <string name="share_pending">جارٍ التثبيت في iOS. انتظر ظهور أيقونة Just Safari.</string>
     <string name="share_failed">تعذّر تحميل iDroid Assistant</string>
     <string name="ipa_no_picker">لا يتوفر منتقي ملفات.</string>
     <string name="ipa_invalid_selection">تعذّرت قراءة التحديد. اختر ملف IPA محليًا.</string>
@@ -170,7 +170,7 @@
     <string name="ipa_not_ipa">اختر ملف IPA أو TIPA: %1$s</string>
     <string name="ipa_not_zip">%1$s ليس ملف IPA (ليس أرشيف ZIP).</string>
     <string name="ipa_no_payload">%1$s لا يحتوي على تطبيق (لا يوجد مجلد Payload).</string>
-    <string name="ipa_no_ios">أعِدّ iOS في iDroid أولًا.</string>
+    <string name="ipa_no_ios">أعِدّ iOS في Just Safari أولًا.</string>
     <string name="ipa_storage_full">امتلأت مساحة التخزين أثناء فك حزمة ملف IPA. حرّر بعض المساحة وحاول مرة أخرى.</string>
     <string name="ipa_no_space">مساحة التخزين غير كافية: يلزم %1$s، والمتاح %2$s.</string>
     <string name="ipa_phone_only">تُثبَّت التطبيقات على iPhone أو iPad: انتقل إلى أحدهما من الإعدادات أولًا.</string>
@@ -200,7 +200,7 @@
     <string name="settings_language">اللغة</string>
     <string name="settings_language_app">لغة التطبيق</string>
     <string name="settings_language_system">الافتراضي للنظام</string>
-    <string name="settings_language_note">تستخدم واجهة iDroid هذه اللغة.</string>
+    <string name="settings_language_note">تستخدم واجهة Just Safari هذه اللغة.</string>
     <string name="settings_language_guest">لغة النظام الضيف</string>
     <string name="settings_language_guest_system">اتباع Android</string>
     <string name="settings_language_guest_note">يستخدم النظام الضيف هذه اللغة عند الإقلاع القادم.</string>
@@ -232,14 +232,14 @@
     <string name="settings_status_room_off">تمتد الصورة إلى الحافة العلوية؛ وقد يلتقط سحب شريط الحالة في Android عمليات السحب والنقر هناك</string>
     <string name="location_access">إذن الموقع في Android</string>
     <string name="location_allowed">مسموح. يحتاج كل تطبيق أيضًا إلى إذن داخل النظام الضيف.</string>
-    <string name="location_denied">متوقف. لاستخدام موقعك في «الخرائط»، افتح الأذونات ← الموقع واسمح بالوصول أثناء استخدام iDroid.</string>
+    <string name="location_denied">متوقف. لاستخدام موقعك في «الخرائط»، افتح الأذونات ← الموقع واسمح بالوصول أثناء استخدام Just Safari.</string>
     <string name="settings_audio_effects">مؤثرات الصوت في النظام</string>
     <string name="settings_audio_effects_on">يُمرَّر صوت النظام الضيف عبر الخلّاط العادي ليتمكن الجهاز من تطبيق مؤثرات النظام (مثل Dolby Atmos أو الصوت المحيطي، إن كان جهازك وسماعاتك يدعمانها)، مما قد يحسّن جودة الصوت. أوقفه إذا لاحظت مشكلات في تزامن الاهتزاز.</string>
     <string name="settings_audio_effects_off">مسار منخفض زمن الاستجابة (افتراضي)، يُبقي نغمة الرنين والاهتزاز متزامنين</string>
     <string name="settings_camera">كاميرا iPhone</string>
     <string name="settings_camera_detail">أوقفها لتقليل استهلاك الذاكرة ومعالج الرسوميات عندما لا تحتاج إلى الكاميرا. يسري ذلك في المرة القادمة التي يبدأ فيها iOS.</string>
-    <string name="bluetooth_permission_off">للعثور على أجهزة Bluetooth في iOS، اسمح لتطبيق iDroid بالوصول إلى «الأجهزة المجاورة» في أذونات التطبيق على Android، ثم أعد تشغيل Bluetooth في iOS.</string>
-    <string name="camera_permission_off">اسمح بالوصول إلى الكاميرا من إعدادات تطبيق iDroid في Android.</string>
+    <string name="bluetooth_permission_off">للعثور على أجهزة Bluetooth في iOS، اسمح لتطبيق Just Safari بالوصول إلى «الأجهزة المجاورة» في أذونات التطبيق على Android، ثم أعد تشغيل Bluetooth في iOS.</string>
+    <string name="camera_permission_off">اسمح بالوصول إلى الكاميرا من إعدادات تطبيق Just Safari في Android.</string>
     <string name="camera_wide">تفضيل الزاوية فائقة الاتساع</string>
     <string name="camera_wide_detail">استخدام أوسع زاوية عند فتح الكاميرا الخلفية لجهاز iPhone في المرة القادمة. تبقى تسميات التكبير في iOS كما هي.</string>
     <string name="settings_pip">صورة داخل صورة</string>
@@ -272,9 +272,9 @@
     <string name="settings_delete_system_failed">تعذّر حذف النظام بالكامل.</string>
     <string name="settings_delete_system_installing">يجري تثبيت تطبيق. حاول مرة أخرى عند انتهائه.</string>
     <string name="settings_shutdown_all">إيقاف جميع النسخ</string>
-    <string name="settings_shutdown_all_detail">إيقاف كل أنظمة iDroid العاملة وإغلاق التطبيق لتحرير ذاكرته</string>
+    <string name="settings_shutdown_all_detail">إيقاف كل أنظمة Just Safari العاملة وإغلاق التطبيق لتحرير ذاكرته</string>
     <string name="settings_shutdown_all_confirm">إيقاف جميع النسخ؟</string>
-    <string name="settings_shutdown_all_confirm_detail">ستتوقف كل أنظمة iDroid العاملة ويُغلق التطبيق. تبقى التطبيقات المثبَّتة والبيانات.</string>
+    <string name="settings_shutdown_all_confirm_detail">ستتوقف كل أنظمة Just Safari العاملة ويُغلق التطبيق. تبقى التطبيقات المثبَّتة والبيانات.</string>
     <string name="settings_shutdown_all_action">إيقاف</string>
     <string name="settings_mac_touch">إدخال اللمس في macOS</string>
     <string name="settings_mac_touchscreen">شاشة لمس أصلية</string>
@@ -315,11 +315,11 @@
     <string name="logs_collecting">جارٍ جمع السجلات…</string>
     <string name="logs_failed">تعذّر جمع السجلات: %1$s</string>
     <string name="settings_licenses">التراخيص</string>
-    <string name="about_body">يشغّل iDroid نظام iPhone، أي iOS، داخل تطبيق Android، مباشرة على معالج هذا الجهاز.</string>
+    <string name="about_body">يشغّل Just Safari نظام iPhone، أي iOS، داخل تطبيق Android، مباشرة على معالج هذا الجهاز.</string>
     <string name="about_site">الموقع الإلكتروني</string>
     <string name="about_source">الشيفرة المصدرية</string>
     <string name="about_releases">جميع الإصدارات</string>
-    <string name="about_firmware">البرامج الثابتة لنظام iOS هي برمجيات Apple، تُنزَّل من خوادم Apple وتُستخدم وفق ترخيص Apple؛ ولا يحتوي iDroid على أي جزء منها. لا يرتبط iDroid بشركة Apple أو Google.</string>
+    <string name="about_firmware">البرامج الثابتة لنظام iOS هي برمجيات Apple، تُنزَّل من خوادم Apple وتُستخدم وفق ترخيص Apple؛ ولا يحتوي Just Safari على أي جزء منها. لا يرتبط Just Safari بشركة Apple أو Google.</string>
     <string name="about_trademark">اسم iDroid وصورته ملك للمشروع: ترخيص الشيفرة لا يمنح أي حقوق فيهما (انظر TRADEMARKS.md في الشيفرة المصدرية).</string>
     <string name="licenses_body">iDroid برنامج حر: يمكنك إعادة توزيعه وتعديله وفق رخصة جنو العمومية العامة (GNU General Public License)، الإصدار 3 أو (حسب اختيارك) أي إصدار لاحق. ويأتي دون أي ضمان.</string>
     <string name="licenses_gpl">GNU General Public License</string>
@@ -329,7 +329,7 @@
     <string name="licenses_missing">هذا الإصدار لا يتضمن %1$s.</string>
 
     <!-- New versions (UpdateCheck). -->
-    <string name="update_title">iDroid %1$s متاح (الإصدار الحالي %2$s)</string>
+    <string name="update_title">Just Safari %1$s متاح (الإصدار الحالي %2$s)</string>
     <string name="update_title_beta">الإصدار التجريبي %1$s متاح (الإصدار الحالي %2$s)</string>
     <string name="update_no_notes">لا توجد ملاحظات لهذا الإصدار.</string>
     <string name="update_download">تنزيل</string>
@@ -388,7 +388,7 @@
     <string name="settings_tweaks_detail">تحميل التعديلات المثبَّتة في SpringBoard وتطبيقات النظام الضيف عند الإقلاع القادم</string>
     <string name="settings_tweaks_confirm">تفعيل حقن التعديلات؟</string>
     <string name="settings_tweaks_enable">تفعيل الحقن</string>
-    <string name="settings_tweaks_warning">متوقف افتراضيًا. يسري هذا الإعداد عند الإقلاع القادم، ولا يحمّل التعديلات إلا إذا كانت أداة حقن متوافقة وتعديلات مثبَّتة. تعمل التعديلات داخل SpringBoard وتطبيقات النظام الضيف، ويمكنها قراءة بيانات النظام الضيف أو تغييرها، أو التسبب في أعطال، أو منع النظام الضيف من البدء. لا تثبّت إلا التعديلات التي تثق بها والتي تدعم إصدار iOS هذا.\n\nبعد تكرار أعطال SpringBoard، يحاول iDroid تشغيله دون تعديلات ويعرض إشعارًا بالوضع الآمن؛ وقد لا ينجح ذلك في كل حالة. للاستعادة، أوقف هذا المفتاح وأعد تشغيل النظام الضيف، ثم أزِل التعديل المسبب للمشكلة من Sileo. إيقاف المفتاح لا يُلغي تثبيت الحزم ولا يتراجع عن تغييراتها.</string>
+    <string name="settings_tweaks_warning">متوقف افتراضيًا. يسري هذا الإعداد عند الإقلاع القادم، ولا يحمّل التعديلات إلا إذا كانت أداة حقن متوافقة وتعديلات مثبَّتة. تعمل التعديلات داخل SpringBoard وتطبيقات النظام الضيف، ويمكنها قراءة بيانات النظام الضيف أو تغييرها، أو التسبب في أعطال، أو منع النظام الضيف من البدء. لا تثبّت إلا التعديلات التي تثق بها والتي تدعم إصدار iOS هذا.\n\nبعد تكرار أعطال SpringBoard، يحاول Just Safari تشغيله دون تعديلات ويعرض إشعارًا بالوضع الآمن؛ وقد لا ينجح ذلك في كل حالة. للاستعادة، أوقف هذا المفتاح وأعد تشغيل النظام الضيف، ثم أزِل التعديل المسبب للمشكلة من Sileo. إيقاف المفتاح لا يُلغي تثبيت الحزم ولا يتراجع عن تغييراتها.</string>
     <string name="safemode_channel">تنبيهات الوضع الآمن</string>
     <string name="safemode_title">تم الإقلاع في الوضع الآمن</string>
     <string name="safemode_body_culprit">تعطّل SpringBoard مرارًا مع تفعيل التعديلات، لذا عُطّلت التعديلات مؤقتًا.\n\nالتعديل المشتبه به: %1$s\n\nافتح Sileo لإزالة هذا التعديل.</string>
