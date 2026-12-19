@@ -41,13 +41,16 @@ func TestSegmentInfo(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		keys, err := md.GetPrivateKey(nil)
+		keys, err := md.GetPrivateKey(nil) // a map (aea.go GetPrivateKey), as image.go archiveKey reads it
 		if err != nil || len(keys) == 0 {
 			t.Fatalf("private key: %v", err)
 		}
-		key, err := md.SymmetricKey(keys[0])
-		if err != nil {
-			t.Fatal(err)
+		var key []byte
+		for _, pem := range keys {
+			if key, err = md.SymmetricKey(pem); err != nil {
+				t.Fatal(err)
+			}
+			break
 		}
 		_, root, _, dataStart, err := readPrologue(src, src.Size(), key)
 		if err != nil {

@@ -78,7 +78,7 @@ jobs:
         if: inputs.app == 'measure'
         run: |
           for m in 141-10327-223.dmg.aea 141-09773-235.dmg.aea; do
-            (cd js/tools/fwprep && AEA_IPSW="$D/firmware/fw.ipsw" AEA_MEMBER=$m ./with-apfs.sh test -count=1 -run TestSegmentInfo -v ./aea 2>&1 | grep -E '^AEA|FAIL|panic|Error' || true)
+            (cd js/tools/fwprep && AEA_IPSW="$D/firmware/fw.ipsw" AEA_MEMBER=$m ./with-apfs.sh test -count=1 -run TestSegmentInfo -v ./aea 2>&1 | grep -vE '^=== RUN|^--- PASS|^PASS|^ok ' || true)
           done | tee out/aea.txt
           rm -f "$D/firmware/fw.ipsw"
       # iDroid's fwprep already strips RunAtLoad from most daemons (launchd.go pruneLaunchdDocFor), so they start on
@@ -148,6 +148,8 @@ jobs:
         if: inputs.app == 'measure'
         run: |
           findmnt -T "$D" -o TARGET,FSTYPE,OPTIONS | tee out/mount.txt
+          # fincore is in util-linux-extra on Ubuntu 24.04 (not preinstalled on the arm runner, run 50523996681)
+          sudo apt-get install -y -q util-linux-extra > /dev/null 2>&1; command -v fincore | tee -a out/mount.txt
           sudo find "$D/root" -xdev -printf '%y %s %P\n' | gzip > out/all-files.txt.gz
           sudo find "$D/root" -xdev -print0 | sudo xargs -0 -n 2000 touch -a -h -d @0
           # self-check: a read must move the access time off 0
@@ -239,14 +241,14 @@ jobs:
             }
             timeout 40 python3 idroid/tools/panel.py tap 0.385 0.935 >/dev/null 2>&1; echo "measure: Safari at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
             date +%s > out/t-safari
-            settle m-safari 180
-            timeout 40 python3 idroid/tools/panel.py tap 0.133 0.604 >/dev/null 2>&1; settle m-apple 180
+            settle m-safari 45
+            timeout 40 python3 idroid/tools/panel.py tap 0.133 0.604 >/dev/null 2>&1; settle m-apple 45
             first=1
             for site in wikipedia.org youtube.com nytimes.com google.com; do
-              timeout 40 python3 idroid/tools/panel.py tap 0.5 0.93 >/dev/null 2>&1; settle "m-bar-$site" 20
-              if [ $first = 1 ]; then timeout 40 python3 idroid/tools/panel.py tap 0.5 0.943 >/dev/null 2>&1; settle "m-kbd-$site" 20; first=0; fi
+              timeout 40 python3 idroid/tools/panel.py tap 0.5 0.93 >/dev/null 2>&1; settle "m-bar-$site" 6
+              if [ $first = 1 ]; then timeout 40 python3 idroid/tools/panel.py tap 0.5 0.943 >/dev/null 2>&1; settle "m-kbd-$site" 6; first=0; fi
               typeurl "$site"; echo "measure: opened $site at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
-              settle "m-$site" 180
+              settle "m-$site" 45
               timeout 40 python3 idroid/tools/panel.py swipe 0.5 0.7 0.5 0.3 0.4 >/dev/null 2>&1; settle "m-$site-scrolled" 30
             done
             snap measure
@@ -255,11 +257,11 @@ jobs:
           fi
           # Safari: second icon of the default iPhone dock (Phone, Safari, Messages, Music)
           timeout 40 python3 idroid/tools/panel.py tap 0.385 0.935 >/dev/null 2>&1; echo "tapped dock 2 at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
-          settle safari 180
+          settle safari 45
           snap safari
           # page load: the "Apple" tile in Start Page Favorites (run 50385666780 safari-6.png: x 155/1170, y 1530/2532)
           timeout 40 python3 idroid/tools/panel.py tap 0.133 0.604 >/dev/null 2>&1; echo "tapped Apple favorite at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
-          settle page 180
+          settle page 45
           snap page
           # page menu (the lines icon left of the address, run 50390737963 page-4.png x 345/1170, y 2360/2532): find Show Reader
           timeout 40 python3 idroid/tools/panel.py tap 0.295 0.932 >/dev/null 2>&1; settle pagemenu 20
