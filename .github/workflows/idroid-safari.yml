@@ -144,27 +144,55 @@ jobs:
             echo "$1: $(wc -l < out/ps-$1.txt) processes"
           }
           shot() { timeout 40 python3 idroid/tools/panel.py shot "out/shots/$1.png" >/dev/null 2>&1 && echo "shot $1" || echo "shot $1 failed"; }
+          # settle NAME MAX: no fixed waits (run 50423605021: Home was up 60 s after start, Safari open and apple.com drawn
+          # within 30 s each, yet fixed sleeps took 21.5 min). Shoot every 2 s; done once the screen has changed from how it
+          # was when called and then stayed the same for 3 shots in a row, or after MAX seconds. Saves the last shot.
+          md5() { md5sum < "$1" 2>/dev/null | cut -c1-32; }
+          settle() {
+            local n=$1 max=$2 s=$(date +%s) before="" cur="" same=0 changed=0 last=""
+            timeout 20 python3 idroid/tools/panel.py shot "$RUNNER_TEMP/s.png" >/dev/null 2>&1 && before=$(md5 "$RUNNER_TEMP/s.png")
+            while [ $(( $(date +%s) - s )) -lt "$max" ]; do
+              sleep 2
+              timeout 20 python3 idroid/tools/panel.py shot "$RUNNER_TEMP/s.png" >/dev/null 2>&1 || continue
+              cur=$(md5 "$RUNNER_TEMP/s.png")
+              [ "$cur" != "$before" ] && changed=1
+              if [ "$cur" = "$last" ]; then same=$((same + 1)); else same=0; fi
+              last=$cur
+              [ $changed = 1 ] && [ $same -ge 2 ] && break
+            done
+            cp "$RUNNER_TEMP/s.png" "out/shots/$n.png" 2>/dev/null || true
+            echo "$n: $(( $(date +%s) - s )) s (changed=$changed)" | tee -a out/timeline.txt
+          }
+          # waithome: until SpringBoard (the Home Screen) runs, then until the screen settles
+          waithome() {
+            local s=$(date +%s)
+            until docker exec idroid sh -c 'grep -qx SpringBoard /proc/[0-9]*/comm' 2>/dev/null; do
+              [ $(( $(date +%s) - s )) -ge 900 ] && break; sleep 3
+            done
+            echo "SpringBoard after $(( $(date +%s) - s )) s" | tee -a out/timeline.txt
+            settle home-ready 120
+          }
           docker run -d --name idroid --platform linux/arm64 --security-opt seccomp=unconfined \
             -p 127.0.0.1:27042:27042 -p 127.0.0.1:8080:8080 -v "$D:/data" -v "$PWD/guest/idroid-dns:/opt/idroid/guest/idroid-dns:ro" "$IMG"
           t0=$(date +%s); up=0; echo "$t0" > out/t-boot
-          for i in $(seq 1 60); do   # up to 60 min for the panel link to answer
+          for i in $(seq 1 720); do   # up to 60 min for the panel link to answer, checked every 5 s
             if timeout 40 python3 idroid/tools/panel.py shot "out/shots/first.png" >/dev/null 2>&1; then up=1; break; fi
             docker ps -q -f name=idroid | grep -q . || { echo "container exited"; break; }
-            sleep 60
+            sleep 5
           done
           echo "panel up=$up after $(( $(date +%s) - t0 )) s" | tee out/timeline.txt
           [ "$up" = 1 ] || exit 0
-          for i in $(seq 1 ${{ inputs.boot_minutes }}); do sleep 60; shot "boot-$(printf %02d $i)"; done
+          waithome
           snap home
           shot home
           if [ "${{ inputs.app }}" = maps ]; then
             # Maps: 4th column, 2nd app row of the home page (run 50390737963 home.png: x 989/1170, y 1205/2532)
             timeout 40 python3 idroid/tools/panel.py tap 0.845 0.476 >/dev/null 2>&1; echo "tapped Maps at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
-            for i in 1 2 3 4 5 6 7 8; do sleep 30; shot "maps-$i"; done
+            settle maps 240
             snap maps
             # pan the map (drag right-to-left in the upper half), then let new tiles arrive
             timeout 40 python3 idroid/tools/panel.py swipe 0.75 0.35 0.25 0.30 0.6 >/dev/null 2>&1; echo "panned at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
-            for i in 1 2 3 4; do sleep 30; shot "pan-$i"; done
+            settle pan 120
             snap pan
             echo "done at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
             exit 0
@@ -191,16 +219,15 @@ jobs:
             }
             timeout 40 python3 idroid/tools/panel.py tap 0.385 0.935 >/dev/null 2>&1; echo "measure: Safari at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
             date +%s > out/t-safari
-            sleep 120; shot m-safari
-            timeout 40 python3 idroid/tools/panel.py tap 0.133 0.604 >/dev/null 2>&1; sleep 90; shot m-apple
+            settle m-safari 180
+            timeout 40 python3 idroid/tools/panel.py tap 0.133 0.604 >/dev/null 2>&1; settle m-apple 180
             first=1
             for site in wikipedia.org youtube.com nytimes.com google.com; do
-              timeout 40 python3 idroid/tools/panel.py tap 0.5 0.93 >/dev/null 2>&1; sleep 4
-              if [ $first = 1 ]; then timeout 40 python3 idroid/tools/panel.py tap 0.5 0.943 >/dev/null 2>&1; sleep 4; first=0; fi
-              shot "m-kbd-$site"
+              timeout 40 python3 idroid/tools/panel.py tap 0.5 0.93 >/dev/null 2>&1; settle "m-bar-$site" 20
+              if [ $first = 1 ]; then timeout 40 python3 idroid/tools/panel.py tap 0.5 0.943 >/dev/null 2>&1; settle "m-kbd-$site" 20; first=0; fi
               typeurl "$site"; echo "measure: opened $site at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
-              sleep 90; shot "m-$site"
-              timeout 40 python3 idroid/tools/panel.py swipe 0.5 0.7 0.5 0.3 0.4 >/dev/null 2>&1; sleep 20; shot "m-$site-scrolled"
+              settle "m-$site" 180
+              timeout 40 python3 idroid/tools/panel.py swipe 0.5 0.7 0.5 0.3 0.4 >/dev/null 2>&1; settle "m-$site-scrolled" 30
             done
             snap measure
             echo "done at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
@@ -208,21 +235,21 @@ jobs:
           fi
           # Safari: second icon of the default iPhone dock (Phone, Safari, Messages, Music)
           timeout 40 python3 idroid/tools/panel.py tap 0.385 0.935 >/dev/null 2>&1; echo "tapped dock 2 at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
-          for i in 1 2 3 4 5 6; do sleep 30; shot "safari-$i"; done
+          settle safari 180
           snap safari
           # page load: the "Apple" tile in Start Page Favorites (run 50385666780 safari-6.png: x 155/1170, y 1530/2532)
           timeout 40 python3 idroid/tools/panel.py tap 0.133 0.604 >/dev/null 2>&1; echo "tapped Apple favorite at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
-          for i in 1 2 3 4; do sleep 30; shot "page-$i"; done
+          settle page 180
           snap page
           # page menu (the lines icon left of the address, run 50390737963 page-4.png x 345/1170, y 2360/2532): find Show Reader
-          timeout 40 python3 idroid/tools/panel.py tap 0.295 0.932 >/dev/null 2>&1; sleep 3; shot pagemenu
-          timeout 40 python3 idroid/tools/panel.py tap 0.5 0.15 >/dev/null 2>&1; sleep 3; shot pagemenu-closed
+          timeout 40 python3 idroid/tools/panel.py tap 0.295 0.932 >/dev/null 2>&1; settle pagemenu 20
+          timeout 40 python3 idroid/tools/panel.py tap 0.5 0.15 >/dev/null 2>&1; settle pagemenu-closed 20
           # the real iOS address-bar open: every panel frame while the bottom bar's centre is tapped
           mkdir -p out/barframes
           timeout 60 python3 idroid/tools/panel.py rec tap 0.5 0.93 sleep 3 save out/barframes >> out/timeline.txt 2>&1 || echo "bar rec failed" >> out/timeline.txt
           shot bar-open
           # first-use keyboard tip sheet ("Continue", run 50390737963 bar-open.png x 585/1170, y 2387/2532)
-          timeout 40 python3 idroid/tools/panel.py tap 0.5 0.943 >/dev/null 2>&1; sleep 3; shot bar-tip-closed
+          timeout 40 python3 idroid/tools/panel.py tap 0.5 0.943 >/dev/null 2>&1; settle bar-tip-closed 20
           echo "done at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
       - name: Logs
         if: always()
