@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // One boot-wide decoder owns the seek tables. All tasks inherit a sparse
 // memfd and map it privately so CPU patches and guest writes stay local.
+#include "fileport.h"
 #include "loader.h"
 #include "log.h"
 #include "memobj.h"
@@ -116,8 +117,15 @@ Archive& archive(const char* path) {
     if (archives[i].path == path) return archives[i];
   if (started || files == kFiles) fatal("safari-pager error unexpected archive");
   if (backing < 0) {
-    backing = syscall(SYS_memfd_create, "safari-cache", 1);
-    if (backing < 0 || ftruncate(backing, kFrames * kFrame)) fatal("safari-pager error backing");
+    // Guest spawn closes low descriptors before reset_and_map_shared_cache.
+    // Keep the backing in the same private range as process images. The
+    // five-site check exercises writable remaps in every child process.
+    int raw = syscall(SYS_memfd_create, "safari-cache", 1);
+    if (raw < 0) fatal("safari-pager error creating backing: %s", strerror(errno));
+    backing = fcntl(raw, F_DUPFD_CLOEXEC, fileport::kPrivate);
+    if (backing < 0) fatal("safari-pager error reserving descriptor: %s", strerror(errno));
+    close(raw);
+    if (ftruncate(backing, kFrames * kFrame)) fatal("safari-pager error backing: %s", strerror(errno));
     output = static_cast<unsigned char*>(mmap(nullptr, kFrames * kFrame, PROT_READ | PROT_WRITE,
                                               MAP_SHARED, backing, 0));
     shared = static_cast<Requests*>(mmap(nullptr, sizeof(Requests), PROT_READ | PROT_WRITE,
