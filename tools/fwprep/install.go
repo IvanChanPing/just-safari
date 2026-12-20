@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -135,6 +136,7 @@ func install(args []string) error {
 	ikernel := fl.String("ikernel", "", "ikernel, which runs the firmware's newfs_apfs for the disk")
 	local := fl.Bool("local-ipsw", false, "read a seekable IPSW on stdin or a passed descriptor")
 	selective := fl.Bool("safari", false, "retrieve Safari files by HTTP range from the pinned phone IPSW")
+	measure := fl.Bool("measure-storage", false, "report allocated bytes at quiescent Safari CI stage boundaries")
 	socket := fl.String("local-ipsw-socket", "", "private Unix socket for IPSW descriptor")
 	keep := fl.Bool("keep", false, "keep the images afterwards")
 	device := fl.String("device", phoneDevice, "the device the firmware is for")
@@ -149,6 +151,26 @@ func install(args []string) error {
 	img := func(name string) string { return filepath.Join(*firmware, name) }
 	open := func(name string) (*image, error) { return openImage(img(name)) }
 	var observed map[[16]byte]bool
+	// CI samples synchronously. An external scan of a live install can race
+	// removal of fwprep-scratch. Register done before cleanup defers so its
+	// count agrees with the workflow's independent post-exit du check.
+	sample := func(stage string) {
+		if !*measure || !*selective {
+			return
+		}
+		out, err := exec.Command("/usr/bin/du", "-s", "-B1", filepath.Dir(*root)).Output()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "storage-error %s %v\n", stage, err)
+			return
+		}
+		fmt.Fprintf(os.Stderr, "storage %s %s", stage, out)
+	}
+	complete := false
+	defer func() {
+		if complete {
+			sample("done")
+		}
+	}()
 	if *selective {
 		if *device != phoneDevice || *local || *socket != "" {
 			return fmt.Errorf("selective setup requires the phone and no local source")
@@ -223,6 +245,9 @@ func install(args []string) error {
 	step := func(name string) {
 		if current != "" {
 			fmt.Fprintf(os.Stderr, "fwprep: %s took %s\n", current, time.Since(started).Round(time.Millisecond))
+		}
+		if name != "done" {
+			sample(name)
 		}
 		current, started = name, time.Now()
 		fmt.Println("step", name)
@@ -402,6 +427,7 @@ func install(args []string) error {
 		}
 	}
 	step("done")
+	complete = true
 	return nil
 }
 
