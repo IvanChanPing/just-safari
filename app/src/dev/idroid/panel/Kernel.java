@@ -202,8 +202,12 @@ final class Kernel {
         boolean islandFill = "always".equals(islandMode);
         // Guest file staging, fwprep helpers, and locale sync touch different paths from gpu-host
         // startup; overlap them on a worker thread and join before reading camera/Sileo state.
+        // Both boot paths finish guest preparation before consuming its result.
+        // Never start the loader on an incompatible compact root.
+        java.util.concurrent.atomic.AtomicBoolean prepared = new java.util.concurrent.atomic.AtomicBoolean();
         Runnable guestPrep = () -> {
-            GuestFiles.install(c, root, camera, sileoSetting, islandFill);
+            if (!GuestFiles.install(c, root, camera, sileoSetting, islandFill)) return;
+            prepared.set(true);
             syncAppliedSerial(home, bootSerial);
             if (device.ios()) Locales.apply(c, root);  // Android's languages, region, clock format
         };
@@ -221,6 +225,9 @@ final class Kernel {
                 awaitPrep.run();
             }
         }
+        if (!prepared.get())
+            return launchFailed(c, boot, "Safari library preparation failed",
+                    new IOException("Check the installed Safari files (fwprep-job.log)"));
         boolean sileo = sileoSetting && SileoBootstrap.isInstalled(root);
         boolean tweaks = sileo && panelPrefs.getBoolean(SileoBootstrap.TWEAKS_ENABLED + device.model, false);
         if (sileo && !extra.contains("--sileo")) cmd.add("--sileo");
