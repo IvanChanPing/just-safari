@@ -1,0 +1,64 @@
+# minimal-boot — the owner's build-by-build loop (2026-12-20) run on GitHub instead of the phone: the same remote
+# install the app does (fwprep install -remote-ipsw: only the kept files, fetched from Apple's IPSW), then iOS booted
+# with iDroid's ikernel (its arm64 Linux image), and the first error printed. `extra` adds paths to keep (System volume
+# paths, or cryptex:<path in the OS cryptex>), so each round adds only what the last boot's error named.
+# ikernel here is the image's Linux build, not the APK's Android one; the root it boots is made by this repo's fwprep.
+name: minimal-boot
+on:
+  workflow_dispatch:
+    inputs:
+      extra:
+        description: "more paths to keep, comma separated (System volume paths, or cryptex:<path>)"
+        default: ""
+      boot_minutes:
+        description: "longest wait for iOS before reading the log"
+        default: "10"
+jobs:
+  boot:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    env:
+      D: ${{ github.workspace }}/work
+      IMG: ghcr.io/tiann/idroid:latest
+      IPSW_URL: https://updates.cdn-apple.com/2026FallFCS/c88fcdd7-5c0b-4f57-81f3-42fc081327fc/iPhone14,7_27.2.1_24B156_Restore.ipsw
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/fwprep/go.mod
+          cache-dependency-path: tools/fwprep/go.sum
+      - name: fwprep and iDroid's image
+        run: |
+          (cd tools/fwprep && ./with-apfs.sh build -o "$RUNNER_TEMP/fwprep" .)
+          docker pull --platform linux/arm64 "$IMG" | tail -1
+          mkdir -p out "$D/firmware"
+      - name: Remote install (what the app does)
+        run: |
+          set -o pipefail
+          sudo "$RUNNER_TEMP/fwprep" install -firmware "$D/firmware" -root "$D/root" -ikernel /bin/false \
+            -remote-ipsw "$IPSW_URL" -remote-extra "${{ inputs.extra }}" 2>&1 | grep -v '^progress ' | tee out/install.log
+          sudo find "$D/root" \( -type f -o -type l \) -printf '%y %s %P\n' | sort -k3 > out/root-files.txt
+          echo "root: $(wc -l < out/root-files.txt) files/links, $(sudo du -sh "$D/root" | cut -f1)" | tee -a out/install.log
+      - name: Boot (ikernel /sbin/launchd)
+        run: |
+          docker run -d --name idroid --platform linux/arm64 --security-opt seccomp=unconfined -v "$D:/data" \
+            --entrypoint ikernel "$IMG" --root /data/root --panel-port 27042 --refresh 60 /sbin/launchd
+          end=$(( $(date +%s) + ${{ inputs.boot_minutes }} * 60 ))
+          while [ "$(date +%s)" -lt "$end" ]; do
+            [ "$(docker inspect -f '{{.State.Running}}' idroid)" = true ] || break
+            docker exec idroid sh -c 'grep -qx SpringBoard /proc/[0-9]*/comm' 2>/dev/null && { echo "SpringBoard is running"; break; }
+            sleep 5
+          done
+          echo "running=$(docker inspect -f '{{.State.Running}}' idroid) exit=$(docker inspect -f '{{.State.ExitCode}}' idroid)" | tee out/result.txt
+          docker exec idroid sh -c 'for p in /proc/[0-9]*; do c=$(cat $p/comm 2>/dev/null) && echo "${p#/proc/} $c"; done' > out/ps.txt 2>/dev/null || true
+          docker logs idroid > out/ikernel.log 2>&1 || true
+          docker stop -t 10 idroid >/dev/null 2>&1 || true
+          echo "---- processes"; cat out/ps.txt | head -60
+          echo "---- ikernel log (fatal / errors / last lines)"
+          grep -n -iE 'fatal|not found|no such file|image not found|library not loaded|abort|crash' out/ikernel.log | head -40
+          tail -60 out/ikernel.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: minimal-boot
+          path: out/

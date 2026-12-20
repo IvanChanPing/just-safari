@@ -193,3 +193,8 @@
   (+0.70 GB System volume). ikernel maps cache files from disk, so ANY "install whole files" build that boots SpringBoard
   + Safari needs >= ~6.3 GB on disk -> cannot fit a phone with 3 GB free. Only on-demand fetch (B: ikernel fetches cache
   pages from Apple's IPSW when first touched) can. App Lock on-device key: not yet found (binaries not on box; web: none).
+- 2026-12-20 ~22:40Z OWNER: stop using the phone as the test bench. Phone v0.11.0.34 log 22:26Z: same "cache dir" fatal
+  (setup did not re-run: Kernel.hasFirmware = root/sbin/launchd exists -> no reinstall; UNVERIFIED on phone).
+  NEW: .github/workflows/minimal-boot.yml = same remote install (+ -remote-extra paths) + ikernel /sbin/launchd from
+  ghcr.io/tiann/idroid:latest on the arm runner; prints the first error. Loop: dispatch with extra=..., read, add, repeat;
+  phone only gets a build after the runner reaches SpringBoard/Safari.

@@ -136,6 +136,7 @@ func install(args []string) error {
 	local := fl.Bool("local-ipsw", false, "read a seekable IPSW on stdin or a passed descriptor")
 	socket := fl.String("local-ipsw-socket", "", "private Unix socket for IPSW descriptor")
 	remote := fl.String("remote-ipsw", "", "Just Safari: read the IPSW at this URL in place (HTTP ranges) and fetch only the kept files (remoteipsw.go)")
+	remoteExtra := fl.String("remote-extra", "", "Just Safari: more paths to keep, comma separated; System volume paths, or cryptex:<path in the OS cryptex>")
 	keep := fl.Bool("keep", false, "keep the images afterwards")
 	device := fl.String("device", phoneDevice, "the device the firmware is for")
 	fl.Parse(args)
@@ -192,6 +193,7 @@ func install(args []string) error {
 		}
 	}
 	if *remote != "" {
+		addRemoteExtra(*remoteExtra)
 		if *local || *device != phoneDevice {
 			return fmt.Errorf("-remote-ipsw is for %s without -local-ipsw", phoneDevice)
 		}
@@ -379,7 +381,7 @@ func install(args []string) error {
 			os.Remove(img(name) + ".key")
 		}
 	}
-	filepath.Walk(*root, func(p string, i os.FileInfo, e error) error { if e == nil && !i.IsDir() && !strings.HasSuffix(p, "/usr/lib/dyld") && !strings.HasSuffix(p, "/sbin/launchd") && !strings.HasSuffix(p, "/System/Cryptexes/OS") &&!strings.HasSuffix(p, "/com.apple.dyld/dyld_shared_cache_arm64e") && !strings.Contains(p, "/MobileSafari.app/") { os.Remove(p) }; return nil }) // Just Safari (owner order 2026-12-20): keep only Safari.app, dyld, sbin/launchd and the main shared-cache file; delete every other file
+	filepath.Walk(*root, func(p string, i os.FileInfo, e error) error { if e == nil && !i.IsDir() && !strings.HasSuffix(p, "/usr/lib/dyld") && !strings.HasSuffix(p, "/sbin/launchd") && !strings.HasSuffix(p, "/System/Cryptexes/OS") &&!strings.HasSuffix(p, "/com.apple.dyld/dyld_shared_cache_arm64e") && !strings.Contains(p, "/MobileSafari.app/") && !remoteExtraKept(*root, p) { os.Remove(p) }; return nil }) // Just Safari (owner order 2026-12-20): keep only Safari.app, dyld, sbin/launchd and the main shared-cache file; delete every other file
 	step("done")
 	return nil
 }

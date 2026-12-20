@@ -32,6 +32,45 @@ var (
 	remoteCryptexKeep = []string{iosCacheDir + "/dyld_shared_cache_arm64e"}
 )
 
+// remoteExtras are the -remote-extra paths, relative to the root (cryptex ones under the OS
+// cryptex's place in it): fetched by the remote install and spared by install's last step. The
+// owner's build-by-build loop (2026-12-20) adds here only what a boot's error names.
+var remoteExtras []string
+
+func addRemoteExtra(list string) {
+	for _, p := range strings.Split(list, ",") {
+		p = strings.Trim(strings.TrimSpace(p), "/")
+		if p == "" {
+			continue
+		}
+		if c, ok := strings.CutPrefix(p, "cryptex:"); ok {
+			c = strings.Trim(c, "/")
+			remoteCryptexKeep = append(remoteCryptexKeep, c)
+			remoteExtras = append(remoteExtras, "private/preboot/Cryptexes/OS/"+c)
+		} else {
+			remoteSystemKeep = append(remoteSystemKeep, p)
+			remoteExtras = append(remoteExtras, p)
+		}
+	}
+	if len(remoteExtras) > 0 {
+		fmt.Fprintf(os.Stderr, "fwprep: remote: also keeping %s\n", strings.Join(remoteExtras, ", "))
+	}
+}
+
+// remoteExtraKept: whether path (in root) is, or is under, an extra kept path.
+func remoteExtraKept(root, path string) bool {
+	rel, ok := strings.CutPrefix(path, strings.TrimSuffix(root, "/")+"/")
+	if !ok {
+		return false
+	}
+	for _, k := range remoteExtras {
+		if rel == k || strings.HasPrefix(rel, k+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // remoteIPSW is an io.ReaderAt over the IPSW's URL. Safe for concurrent use (extract's workers).
 type remoteIPSW struct {
 	url    string
