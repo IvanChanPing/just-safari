@@ -882,6 +882,12 @@ void record_exec_image(const char* gpath, char* canonical_out, size_t canonical_
     set_comm(self(), stored);
     self().image = img;
   }
+#ifdef SAFARI_PROCESS_TRACE
+  // The ARM64 benchmark joins guest message endpoints to these full names.
+  // Host comm truncates WebKit roles. Keep host PID for the snapshot cross-check.
+  const char* leaf = strrchr(stored, '/');
+  logf("JS_EXEC %d %d %s", self_pid(), static_cast<int>(img.host_pid), leaf ? leaf + 1 : stored);
+#endif
   if (canonical_out && canonical_cap) snprintf(canonical_out, canonical_cap, "%s", stored);
 }
 
