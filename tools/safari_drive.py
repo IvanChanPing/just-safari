@@ -42,6 +42,10 @@ def classify(path, stage):
     words = " ".join(text.lower().split())
     if "welcome to health" in words:
         return "health"
+    # The country chooser in run 50627215378 obscured the page heading.
+    # Treat it as a separate interaction, never as proof of navigation.
+    if stage == "apple" and "choose another country or region" in words and "shop online" in words:
+        return "country-chooser"
     if stage == "google.com" and "google account" in words and "email or phone" in words:
         return "account-redirect"
     if all(term in words for term in PHRASES[stage]):
@@ -85,7 +89,7 @@ def log(label, observed, pid):
         print(json.dumps(row), file=stream)
 
 
-def confirm(stage, label, owner=None, allow_tip=False):
+def confirm(stage, label, owner=None, allow_tip=False, allow_country=False):
     """Two fresh matching observations before acting. Stop sending input on uncertainty."""
     deadline = time.monotonic() + WINDOW
     previous = None
@@ -103,6 +107,8 @@ def confirm(stage, label, owner=None, allow_tip=False):
             if observed == "health" or (owner and pid and pid != owner):
                 raise RuntimeError(f"{label}: observed {current}, expected {owner}")
             if valid and (observed == stage or (allow_tip and observed == "tip")):
+                return current
+            if valid and allow_country and observed == "country-chooser":
                 return current
         previous = current
     raise TimeoutError(f"{label}: no sustained match, last {previous}")
@@ -194,7 +200,12 @@ def navigate():
     _, owner = confirm("safari", "m-safari")
     mark("safari")
     act(owner, "tap", 0.133, 0.604)
-    confirm("apple", "m-apple", owner)
+    state, _ = confirm("apple", "m-apple", owner, allow_country=True)
+    if state == "country-chooser":
+        # Preserve evidence before closing the banner on the 1170 x 2532 panel.
+        (OUT / "shots/m-apple.png").replace(OUT / "shots/m-country.png")
+        act(owner, "tap", 1102 / 1170, 220 / 2532)
+        confirm("apple", "m-apple", owner)
     mark("apple")
     rows = [
         ("qwertyuiop", 1767, [68, 183, 298, 412, 527, 642, 757, 872, 987, 1101]),
