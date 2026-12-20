@@ -1699,7 +1699,7 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
     // Resume only after the parent has verified a complete frame. Other
     // faults still reach normal dispatch. The pager run counts successful fills.
     auto& records = uc->uc_mcontext.__reserved;
-    if (si->si_code == SEGV_ACCERR && loader::linkedit_fault(faddr, records, sizeof records)) {
+    if (si->si_code == SEGV_ACCERR && loader::packed_fault(faddr, records, sizeof records)) {
       errno = saved_errno;
       return;
     }
