@@ -5,6 +5,8 @@
 #include <zstd_seekable.h>
 
 #include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -77,7 +79,13 @@ void verify(FILE* original, FILE* archive, FILE* restore, size_t length) {
   std::unique_ptr<ZSTD_seekable, decltype(&ZSTD_seekable_free)>
       reader(ZSTD_seekable_create(), ZSTD_seekable_free);
   if (!reader) stop("cannot allocate reader");
-  checked(ZSTD_seekable_initFile(reader.get(), archive));
+  // Use the same read-only archive representation as safari_pager.cpp.
+  // This also checks the loader's seek table path before shortening the source.
+  struct stat st{};
+  if (fstat(fileno(archive), &st) || st.st_size <= 0) stop("invalid archive size");
+  void* src = mmap(nullptr, st.st_size, PROT_READ, MAP_PRIVATE, fileno(archive), 0);
+  if (src == MAP_FAILED) stop(strerror(errno));
+  checked(ZSTD_seekable_initBuff(reader.get(), src, st.st_size));
   unsigned count = ZSTD_seekable_getNumFrames(reader.get());
   if (!count || count > length / kBlock + 1)
     stop("wrong archive length");
@@ -97,11 +105,17 @@ void verify(FILE* original, FILE* archive, FILE* restore, size_t length) {
       stop("restore write failed");
   }
   if (end) stop("incomplete frame coverage");
+  reader.reset();
+  if (munmap(src, st.st_size)) stop("cannot release archive mapping");
 }
 
 void publish(const std::string& tmp, const std::string& dest) {
   // Same-directory publication, no clobber. A retry verifies any prior output.
-  if (link(tmp.c_str(), dest.c_str()) || unlink(tmp.c_str())) stop(strerror(errno));
+  // Match bsd_fs.cpp. No hard-link permission is needed in app storage.
+  if (syscall(SYS_renameat2, AT_FDCWD, tmp.c_str(), AT_FDCWD, dest.c_str(), 1 /*RENAME_NOREPLACE*/)) {
+    fprintf(stderr, "safari-pack: publish failed: %s\n", strerror(errno));
+    exit(1);
+  }
   auto parent = dest.substr(0, std::max<size_t>(1, dest.find_last_of('/')));
   int fd = open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   if (fd < 0 || fsync(fd) || close(fd)) stop("output directory sync failed");
