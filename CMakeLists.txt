@@ -96,3 +96,8 @@ add_executable(ikernel
 )
 target_include_directories(ikernel PRIVATE kernel)
 target_link_options(ikernel PRIVATE -static)
+if(SAFARI_SEEKABLE)
+  target_sources(ikernel PRIVATE kernel/safari_pager.cpp)
+  target_compile_definitions(ikernel PRIVATE SAFARI_PAGER)
+  target_link_libraries(ikernel PRIVATE safari_seek)
+endif()
