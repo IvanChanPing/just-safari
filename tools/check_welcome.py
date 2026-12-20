@@ -21,7 +21,7 @@ def screen(label, required, forbidden=(), launcher=False, ready=None, scroll=Fal
     """Require two matching views, saving the actual screen and hierarchy."""
     deadline = time.monotonic() + WINDOW
     previous = None
-    swiped = set()
+    last_view = None
     while time.monotonic() < deadline:
         dump = adb("shell", "uiautomator", "dump", "/sdcard/welcome.xml")
         if b"dumped" not in dump.lower():
@@ -34,13 +34,18 @@ def screen(label, required, forbidden=(), launcher=False, ready=None, scroll=Fal
         visible = " ".join(words)
         # A long GPU refusal can push the CPU link beyond the viewport.
         # Swipe inside the report, never the navigation bar. Stop at unchanged content.
-        if scroll and words == previous and ready and not ready(nodes) and tuple(words) not in swiped:
+        if scroll and words == previous and ready and not ready(nodes):
             area = next((n for n in nodes if n.get("scrollable") == "true"), None)
             if area is not None:
-                swiped.add(tuple(words))
+                # UI Automator reports the entire TextView at every offset.
+                # Compare rendered frames, then fling through the remaining report.
+                frame = adb("exec-out", "screencap", "-p")
+                if frame == last_view:
+                    continue
+                last_view = frame
                 l, t, r, b = map(int, re.findall(r"\d+", area.get("bounds")))
                 x = str((l + r) // 2)
-                adb("shell", "input", "swipe", x, str(b - (b-t)//8), x, str(t + (b-t)//8), "450")
+                adb("shell", "input", "swipe", x, str(b - (b-t)//8), x, str(t + (b-t)//8), "110")
                 previous = None
                 continue
         if (all(s.casefold() in visible.casefold() for s in required) and words and words == previous
