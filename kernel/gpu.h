@@ -135,7 +135,9 @@ gpulink::SwapResult swap_surface(uint32_t surface, uint64_t since_ns, uint64_t p
 // host's device keeps a copy of the surface in the GPU's memory, which meets the pages at a
 // CPU's lock of the surface.
 //
-// The surface RAM's file, open in this process, and its size: false where the host has none.
+// Before the first fork, a software boot can supply the same allocator with a private memfd.
+void init_software_surfaces();
+// The surface RAM's file and size. False selects the per-surface file fallback.
 bool surface_ram(int* fd, uint64_t* size);
 // A CPU's lock of surface `id`, one a block in place was asked for: returns once its pages
 // hold what the GPU drew; a lock that writes has the GPU read them again.
