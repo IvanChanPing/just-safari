@@ -83,7 +83,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm -v "$PWD/js:/src:ro" -v "$PWD/guest:/output" js-kernel sh -ec '
-            cmake -S /src -B /trial -G Ninja -DSAFARI_SEEKABLE=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
+            cmake -S /src -B /trial -G Ninja -DSAFARI_SEEKABLE=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS=-DSAFARI_PROCESS_TRACE
             cmake --build /trial --target ikernel safari-pack --parallel 3
             strip /trial/ikernel /trial/safari-pack
             cp /trial/ikernel /trial/safari-pack /output/'
@@ -426,6 +426,12 @@ jobs:
           awk -v mapped="$mapped" -F'frame=| bytes=' '/safari-pager ready/ {bytes += $3; n++; if (seen[$2]++) duplicates++}
             END {print n, bytes, duplicates+0; exit !(n > 0 && bytes > 0 && bytes < mapped && !duplicates)}' out/docker.log | tee -a out/pager.txt
           grep -q '"complete"' out/checks.jsonl
+          # A browser screenshot alone cannot validate a process trace.
+          grep '^JS_EXEC ' out/docker.log > out/processes.txt
+          grep '^JS_EDGE ' out/docker.log > out/deliveries.txt
+          awk 'NR==FNR {if ($4=="MobileSafari") safari[$2]=1; next}
+            $3 in safari {tx++} $4 in safari {rx++}
+            END {print "Safari directed witnesses",tx,rx; exit !(tx && rx)}' out/processes.txt out/deliveries.txt
       - name: Account for allocated blocks after shutdown
         if: always() && inputs.app == 'measure' && (inputs.tag == 'allocation' || inputs.tag == 'pager') && hashFiles('out/pre.bytes') != ''
         run: |
