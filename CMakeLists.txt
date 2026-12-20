@@ -3,6 +3,32 @@
 cmake_minimum_required(VERSION 3.22)
 project(idroid LANGUAGES CXX ASM)
 
+# Only the explicit storage trial builds the archive utility. Use upstream's
+# seek table reader and writer, pinned to the same sources on both platforms.
+option(SAFARI_SEEKABLE "Build the seekable cache utility" OFF)
+if(SAFARI_SEEKABLE)
+  enable_language(C)
+  include(FetchContent)
+  set(ZSTD_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
+  set(ZSTD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(ZSTD_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+  set(ZSTD_MULTITHREAD_SUPPORT OFF CACHE BOOL "" FORCE)
+  set(ZSTD_LEGACY_SUPPORT OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(zstd
+    URL https://codeload.github.com/facebook/zstd/tar.gz/refs/tags/v1.5.7
+    URL_HASH SHA256=37d7284556b20954e56e1ca85b80226768902e2edabd3b649e9e72c0c9012ee3
+    SOURCE_SUBDIR build/cmake)
+  FetchContent_MakeAvailable(zstd)
+  set(seek_dir "${zstd_SOURCE_DIR}/contrib/seekable_format")
+  add_library(safari_seek STATIC "${seek_dir}/zstdseek_compress.c" "${seek_dir}/zstdseek_decompress.c")
+  target_include_directories(safari_seek PUBLIC "${seek_dir}" PRIVATE "${zstd_SOURCE_DIR}/lib/common")
+  target_link_libraries(safari_seek PUBLIC libzstd_static)
+  add_executable(safari-pack kernel/safari_pack.cpp)
+  target_compile_features(safari-pack PRIVATE cxx_std_20)
+  target_link_libraries(safari-pack PRIVATE safari_seek)
+  configure_file("${zstd_SOURCE_DIR}/LICENSE" zstd-LICENSE.txt COPYONLY)
+endif()
+
 # Android arm64 only: configure with the NDK toolchain (scripts/build.sh).
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
