@@ -27,7 +27,8 @@ def read_ranges(path):
     spans = []
     for line in path.read_text().splitlines():
         start, length = map(int, line.split())
-        spans.append((start, start + length))
+        # Keep the same numeric pair type as union's cumulative result.
+        spans.append([start, start + length])
     if not spans:
         raise ValueError("empty phase report")
     return spans
