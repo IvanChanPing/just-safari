@@ -34,7 +34,9 @@ if "$BT/dexdump" "$O/dex/classes.dex" | grep -qE "Class descriptor.*Landroid/(ne
   echo "build-just-safari.sh: compile-only hidden-api stub leaked into classes.dex" >&2; exit 1
 fi
 scripts/build-fwprep.sh android
-scripts/build.sh
+# The selective installer invokes the APK's packer and verifies every frame.
+SAFARI_SEEKABLE=ON scripts/build.sh
+"$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" build/android/ikernel build/android/safari-pack
 # Package the same kernel sources exercised by the ARM64 workflow.
 python3 - "$OFFICIAL" "$O/base.apk" "$O/dex" build/android/fwprep build/android/ikernel "$O/unsigned.apk" <<'PY'
 import sys, zipfile, os
@@ -52,6 +54,8 @@ with zipfile.ZipFile(official) as zo, zipfile.ZipFile(base) as zb, zipfile.ZipFi
         zw.write(os.path.join(dexdir, d), d, zipfile.ZIP_DEFLATED)
     zw.write(fwprep, "lib/arm64-v8a/libfwprep.so", zipfile.ZIP_DEFLATED)
     zw.write(ikernel, "lib/arm64-v8a/libikernel.so", zipfile.ZIP_DEFLATED)
+    zw.write("build/android/safari-pack", "lib/arm64-v8a/libsafaripack.so", zipfile.ZIP_DEFLATED)
+    zw.write("build/android/zstd-LICENSE.txt", "assets/zstd-LICENSE.txt", zipfile.ZIP_DEFLATED)
     print("official entries kept:", kept, "| from this source: manifest, resources,", ", ".join(sorted(os.listdir(dexdir))), "+ libfwprep.so and libikernel.so")
 PY
 "$BT/zipalign" -f 4 "$O/unsigned.apk" "$O/aligned.apk"
