@@ -152,8 +152,20 @@ void map_cache_file(const char* host_path, bool first) {
     // __TPRO_CONST and __DATA_CONST start read-only; dyld makes them writable with
     // mprotect when it must. TPRO hardware is not there: dyld is told so (no
     // dyld_hw_tpro in apple[]).
-    void* r = mmap(reinterpret_cast<void*>(cm.addr), cm.size, to_host_prot(cm.init_prot),
-                   MAP_PRIVATE | MAP_FIXED, fd, static_cast<off_t>(cm.file_off));
+    void* r;
+#ifdef SAFARI_PAGER
+    // The pager workflow retains only a header here. Reject layouts that
+    // would need reset_and_map_shared_cache to reopen writable file data.
+    if (std::string_view(host_path).ends_with(".dyldlinkedit")) {
+      if (first || mcount != 1 || cm.file_off || cm.init_prot != 1 || (cm.max_prot & 2))
+        fatal("safari-pager error unsupported mapping");
+      r = map_linkedit(host_path, cm.addr, cm.size);
+    } else
+#endif
+    {
+      r = mmap(reinterpret_cast<void*>(cm.addr), cm.size, to_host_prot(cm.init_prot),
+               MAP_PRIVATE | MAP_FIXED, fd, static_cast<off_t>(cm.file_off));
+    }
     if (r == MAP_FAILED) fatal("map %s @%#llx: %s", host_path, (unsigned long long)cm.addr, strerror(errno));
     vm::mark(cm.addr, cm.size, true);
     memobj::bump_maps_gen();
