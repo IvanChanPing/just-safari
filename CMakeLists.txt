@@ -3,8 +3,8 @@
 cmake_minimum_required(VERSION 3.22)
 project(idroid LANGUAGES CXX ASM)
 
-# Only the explicit storage trial builds the archive utility. Use upstream's
-# seek table reader and writer, pinned to the same sources on both platforms.
+# Just Safari and the ARM64 workflow opt into the same archive utility and
+# pinned upstream seek table reader and writer.
 option(SAFARI_SEEKABLE "Build the seekable cache utility" OFF)
 if(SAFARI_SEEKABLE)
   enable_language(C)
@@ -26,6 +26,10 @@ if(SAFARI_SEEKABLE)
   add_executable(safari-pack kernel/safari_pack.cpp)
   target_compile_features(safari-pack PRIVATE cxx_std_20)
   target_link_libraries(safari-pack PRIVATE safari_seek)
+  # The Linux CI helper runs in the smaller runtime image, without build libraries.
+  if(NOT ANDROID)
+    target_link_options(safari-pack PRIVATE -static)
+  endif()
   configure_file("${zstd_SOURCE_DIR}/LICENSE" zstd-LICENSE.txt COPYONLY)
 endif()
 
