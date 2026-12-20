@@ -348,6 +348,13 @@ jobs:
                END { printf "in memory after the session: %.3f GB of %.3f GB of files read\n", r/1e9, s/1e9
                      for (k in ar) printf "  %s: %.3f GB in memory of %.3f GB\n", k, ar[k]/1e9, as[k]/1e9 }' out/resident.txt | tee -a out/read-summary.txt
           wc -l < out/resident.txt; head -3 out/fincore-err.txt
+      - name: Measure lossless storage after browsing
+        if: inputs.app == 'measure' && inputs.tag == 'packing'
+        run: |
+          set -o pipefail
+          sudo du -s -B1 "$D" | tee out/after-browsing.txt
+          sudo python3 js/tools/safari_storage.py "$D/root" out/phases.json | tee out/packing.json
+          jq -e '.groups.dyld.frames > 0 and .groups.system.frames > 0' out/packing.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
