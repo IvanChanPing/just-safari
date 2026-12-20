@@ -149,10 +149,30 @@ func safariPathID(name string) [16]byte {
 	return [16]byte(sum[:16])
 }
 
+// Use the same executable prefixes as justSafariTrim. Resolve once for the
+// read-only filter invoked during fresh selective phone extraction.
+var safariExtensionKeep = justSafariKeep()
+
 // Keep the directory and symlink topology, complete staged applications, boot
 // tools, registration metadata and the observed files. The OS cache still uses
 // the normal whole-file rewriter. This experiment makes no missing-file fallback.
 func safariKeep(path string, observed map[[16]byte]bool) bool {
+	// On 24B156, run 50652423143 matched 322 disabled, never launched
+	// ExtensionKit executables. Limit this to direct, same-name binaries.
+	// Other plug-ins can still launch even after launchd registration is cut.
+	if rel, ok := strings.CutPrefix(path, "System/Library/ExtensionKit/Extensions/"); ok {
+		bundle, name, found := strings.Cut(rel, "/")
+		if found && bundle == name+".appex" && !justSafariHit(safariExtensionKeep, bundle, name) {
+			return false
+		}
+	}
+	// Keep placeholder metadata for registration and Safari's own artwork.
+	// Check the dock icon and all five destinations in the ARM64 UI run.
+	if rel, ok := strings.CutPrefix(path, "System/Library/AppPlaceholders/"); ok &&
+		!strings.HasPrefix(rel, "MobileSafari.app/") && !observed[safariPathID(path)] &&
+		(strings.HasSuffix(rel, ".car") || strings.HasSuffix(rel, ".png")) {
+		return false
+	}
 	if observed[safariPathID(path)] || filepath.Base(path) == "Info.plist" {
 		return true
 	}
