@@ -101,3 +101,63 @@
   extents / 64 KiB chunks (reader.go extentReader, compressedReader); x/sys has NO Linux Mincore wrapper (only
   SYS_MINCORE) -> raw syscall; preinstalled apps live in image at private/var/staged_system_apps (data.go stageSystemApps).
   Offline question from owner still unanswered.
+  RUNNING: measure4 run 50547577873 (f4436a4) + Build 50547569670; watcher bg -> /mnt/HC_Volume_105518598/tmp/js-measure-50547577873 (download.txt). NEXT: read download.txt; < 1 GB? decides plan B.
+- 2026-12-19 RESULT measure4 run 50547577873 (Build 50547569670 green, test compiled): TestDownloadMeasure PASS 236 s.
+  VERIFIED (out/download.txt in /mnt/HC_Volume_105518598/tmp/js-measure-50547577873): iOS used 9,859 files, 2.689 GB in
+  memory (OS cryptex 1.995, system 0.694; incl. read-ahead). Fetching exactly those bytes from Apple's IPSW by range =
+  2.580 GB in 5,085 requests (cryptex AEA 1.343 GB, system AEA 1.237 GB) + App cryptex 0.017 = 2.597 GB first download.
+  => page-level fetch-on-first-use of what this session used does NOT reach the < 1 GB target (2.6x over).
+  Biggest: shared-cache .dylddata subcaches nearly fully in memory (25: 197/229 MB, 54: 177/221, 79: 116/171,
+  26.dyldreadonly 130/197); text subcaches 20-114 MB of 131 each; SFSymbols Assets.car 45 MB; locationd 40 MB;
+  ja/ko tokenizers 19+11+8 MB; identityservicesd 16, bluetoothd 13. Download list saved: download-ranges.txt.
+  OPEN (hypotheses, unverified): why .dylddata is ~86% resident (ikernel/dyld touching whole data mappings?); how much
+  is kernel read-ahead; which trimmed-in daemons (locationd, bluetoothd, identityservicesd, tokenizers) Safari needs.
+  NEXT: owner decision on direction (see chat).
+
+### 2026-12-20 20:15 UTC — Claude takeover (owner: separate branch, check Codex 01a29163 regularly)
+- Codex works on branch codex/just-safari-app-20261220 (worktree agent-work/worktrees/just-safari-app-20261220), still running.
+  Its state (from its rollout): selective install ~3.5 GB from Apple, 3.71 GB before launch, 4.35 GB after browsing (5 sites, GitHub ARM64
+  Linux guest); compressed shared cache (kernel/safari_pager.cpp, zstd seekable 256 KiB frames, memfd backing, SIGSEGV fill);
+  box-prepared root streamed as 834 x 4 MiB AES-GCM chunks with resume (tools/safari_box.py); launcher UI test on GitHub x86 emulator.
+- VERIFIED owner phone failure (screenshot in Codex rollout 19:30, copy tmp/js-claude/shot3.jpg): "data volume: newfs_apfs did not
+  format disk0s1 (signal: segmentation fault): ikernel: cpu_topo: 8 CPUs (6 P, 2 E)". Same step passed on GitHub ARM64 Linux.
+  newfs runs as pid 100 (main.cpp:365) -> Codex's init_software_surfaces NOT involved. Cache is already packed when it runs
+  (install.go: cryptex step before data step) -> safari_pager active.
+- HYPOTHESIS (unverified, from reading): pager failure path is silent - expose() returns false on mprotect/fetch failure with no
+  log (safari_pager.cpp:246, fetch timeout :113) -> fault goes to guest -> newfs dies by SIGSEGV. Android-only causes to check:
+  SELinux/seccomp on memfd exec mapping, 39-bit VA. Needs real data, not more guesses.
+- 3rd-party sources (not GitHub docs): ubuntu-24.04-arm runners have no /dev/kvm -> no accelerated ARM64 Android emulator on
+  GitHub; GitHub x86 emulator cannot run ikernel (ARM64 native). Redroid forbidden by owner.
+- NEXT: owner decision on how to get the crash's real cause (see chat), then fix on branch claude/just-safari-*.
+- 2026-12-20 20:12 OWNER chose: auto-upload crash report from phone. Branch claude/just-safari-crashinfo (worktree
+  agent-work/worktrees/just-safari-claude, from Codex 62674d8), commit 62f3ad9: ikernel stage markers for single programs
+  ("ikernel: start: kernel ready" / "handlers ready"), "shared cache packed=N", pager logs every failure path + first 6 faults per
+  process; fwprep data.go writes full newfs_apfs output to fwprep.log; FirmwareInstall.sendFailureReport posts fwprep.log tail
+  (256 KiB) to https://204-168-163-118.sslip.io/imelog/just-safari-setup (sink probed: HTTP 200). Read with:
+  grep -A400 'imelog/just-safari-setup' /mnt/HC_Volume_105518598/agent-work/diagnostics/phone-ai/imelog.log
+  Build run 50674073126 (watcher bywkg17vn). NEXT: publish APK (verify signer dc9c8450...), owner taps Set up Safari once, read report.
+  Reading logic: no "kernel ready" -> died in early init; "handlers ready" but no crash_report -> died in pager handler (last
+  "safari-pager fault" line names addr/frame); crash_report lines -> guest fault with pc/addr.
+- 2026-12-20 20:45 OWNER: "make it work on my phone, forget GitHub" (GitHub = compile only now) + "still doesn't pick up where it left
+  off when killed in background". VERIFIED (code read): DownloadService returned START_NOT_STICKY everywhere; SetupActivity restarted a
+  stream only via Resume tap + code dialog (comment "Reopening the page alone never starts a transfer"); safari_box.go receiver already
+  skips saved chunks. Research receipt: FGS bg-start exemption "user turns off battery optimizations"; UIDT retries only non-low-memory
+  stops; START_REDELIVER_INTENT re-delivers the intent until stopSelf (android-developers blog 2010).
+  FIX a243cea: box stream returns START_REDELIVER_INTENT (intent carries setupCode), null intent -> stop, onResume auto-resumes when
+  prefs stream{code, auto} set and not FAILED in-process, PAUSE clears auto, redelivered start posts ApplicationExitInfo to
+  /imelog/just-safari-setup. Build run 50674915957 -> publish trackers/static/just-safari-claude-a243cea.apk (watcher boemdikao).
+  UNVERIFIED on phone. NEXT: owner installs, starts Stream Safari; read imelog for restart/exit reasons and the newfs crash report.
+- 2026-12-20 20:55 PUBLISHED https://204-168-163-118.sslip.io/trackers/static/just-safari-claude-a243cea.apk (run 50674915957 green, signer dc9c8450...f0e8 matches, sha256 4551db2e... served copy identical). NEXT: owner installs + Stream Safari; read imelog just-safari-setup.
+- 2026-12-20 setup code file: /mnt/HC_Volume_105518598/agent-work/Codex/2026-10-29-read-this-chat-gpt-ses-https/safari-preflight/box24/private-code (22 chars, from Codex safari_box.py run 19:2x)
+- 2026-12-20 OWNER: doesn't think further digging will find anything that works; work on <1 GB stopped. Standing facts: lazy fetch of used bytes = 2.6 GB (measured); app today = 10.8 GB. NEXT: owner decides (accept ~2.6 GB lazy design, or park).
+- 2026-12-20 20:42 VERIFIED (Caddy access.log): owner phone 72.80.155.18 installed a243cea (20:26), stream fetched index + chunks 1-5 at
+  0.5-2 MB/s (2-8 s per 4 MiB) 20:30:36-20:31:06, chunk 6 ended at 2,195,456 of 4,194,332 bytes 20:31:08, then NO requests and no open
+  TCP connection to :443 (ss). No failure report and no restart report in imelog. Box egress idle (~50 KB/s, sar), Caddy file_server
+  no rate limit -> box is not the bottleneck. Owner: "only streaming a few kb/s", will not phone-test now.
+  HYPOTHESIS (unverified): app process frozen in background (no FGS granted, or FGS type limits) -> socket stalls, no exit -> neither
+  failure (2-min client timeout never fires while frozen) nor redelivery report. Needs phone-side heartbeat to confirm.
+  Off-phone tools available: Codex x86 builds safari-preflight/box24/{receive,prep} (box receiver already proven 834/834 chunks).
+- 2026-12-20 20:45 OWNER: declined UIDT+heartbeat build; stopped both download paths (box stream + Apple ranges) as too slow and force-closed the app. Saved chunks stay in files/root.box. Waiting for owner direction.
+- 2026-12-20 20:50 PARKED by owner: no phone testing, no off-phone ARM64 Android available -> no further untested changes. Untested on phone: a243cea (crash report + resume). Open: newfs_apfs segfault cause, stream stall after chunk 6 (20:31:08), download speed. Resume only when a test route exists.
+- 2026-12-20 CORRECTION (owner): the 2.6 GB is everything resident during the session (all ~140 kept daemons + SpringBoard + keyboard + iDroid), NOT what Safari needs. Safari's own need was never measured (would need per-process attribution, e.g. ikernel --log path --only for Safari/WebKit processes + their dylib closure). The '<1 GB impossible' conclusion is NOT supported. Work stopped by owner.
+- 2026-12-20 OWNER ORDER: one line in tools/fwprep/install.go (before step done) deletes every installed file except MobileSafari.app, usr/lib/dyld and the main shared-cache file dyld_shared_cache_arm64e. Known: app checks root/sbin/launchd (Kernel.java:66) so it will treat iOS as not installed. Shipped via Build.
