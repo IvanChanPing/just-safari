@@ -174,3 +174,7 @@
   saveRestoreFiles reads subcaches -> remote uses patchMainCache. Remote compile/run UNVERIFIED until CI.
   NEXT: CI run result (remote install step output: requests/bytes, file list) -> release -> owner taps iOS 27.2.1 + Start.
   Then B: research on-demand fetch (ikernel SIGSEGV lazy-fill precedent memobj::on_remote_fault; no userfaultfd for apps).
+- 2026-12-20 VERIFIED CI run 50681333358 (80f0a2f) green: remote install vs real Apple IPSW on the arm runner fetched
+  140 requests / 15,412,874 bytes in ~4 s; root 9.4 MB, 61 files (dyld 1,446,480; launchd 639,568; main cache 802,816;
+  58 Safari files); Safari from private/var/staged_system_apps, staged as com.apple.mobilesafari. Release v0.11.0.33 (Latest).
+  Phone run UNVERIFIED. NEXT: owner installs v0.11.0.33 -> read imelog just-safari-boot / just-safari-setup; then research B.
