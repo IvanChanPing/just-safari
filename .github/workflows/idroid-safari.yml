@@ -107,8 +107,7 @@ jobs:
           sudo apt-get install -y tesseract-ocr tesseract-ocr-eng python3-pil
           sudo cat "$D/root/System/Library/xpc/.launchd.justsafari" > out/app-trim.txt
           sudo find "$D/root/private/var/containers/Bundle/Application" -mindepth 2 -maxdepth 2 -name '*.app' -printf '%f\n' | sort > out/bundles.txt
-          grep -Fx MobileSafari.app out/bundles.txt
-          if grep -Ex '(Podcasts|Music|Health|Maps|Books)\.app' out/bundles.txt; then exit 1; fi
+          test "$(cat out/bundles.txt)" = MobileSafari.app
       # iDroid's fwprep already strips RunAtLoad from most daemons (launchd.go pruneLaunchdDocFor), so they start on
       # demand; disabled.plist is rewritten by `fwprep job` (data.go disableDaemonsBut). Removing a job from the pruned
       # /System/Library/xpc/launchd.plist is what stops launchd registering or spawning it at all, and the boot keeps
