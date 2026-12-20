@@ -377,6 +377,8 @@ int main(int argc, char** argv) {
   // A boot: CoreVideo's rows at the alignment IOSurface's are, before cfprefsd starts.
   if (first_pid == 1) gpu::write_corevideo_alignment();
   vm::reserve_all();
+  // Single programs (newfs_apfs at setup) can die before any handler exists; mark the stage.
+  if (first_pid != 1) logf("ikernel: start: kernel ready");
   if (wait_battery || wait_wifi) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     if (wait_battery && !battery::wait_for_report_until(deadline))
@@ -386,6 +388,7 @@ int main(int argc, char** argv) {
   }
   install_signal_handlers();
   install_seccomp();
+  if (first_pid != 1) logf("ikernel: start: handlers ready, running %s", program);
   char* gargv[64];
   int gargc = 0;
   for (int k = i; k < argc && gargc < 63; ++k) gargv[gargc++] = argv[k];

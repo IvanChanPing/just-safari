@@ -842,6 +842,7 @@ void map_shared_cache(const char* guest_dir) {
   // continue to use their full files, including on writable exec remaps.
   g_packed = faccessat(dirfd(d), ".safari-packed-v1", F_OK, 0) == 0;
   if (!g_packed && errno != ENOENT) fatal("cannot read cache marker: %s", strerror(errno));
+  logf("ikernel: shared cache packed=%d", g_packed ? 1 : 0);
 #endif
   map_cache_file(main_path, true);
   if (!g_cache.base) fatal("no shared cache at %s", main_path);

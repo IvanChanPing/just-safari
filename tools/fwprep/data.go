@@ -505,6 +505,8 @@ func makeDisk(root, ikernel string) error {
 	}
 	if string(magic) != "NXSB" {
 		os.Remove(image)
+		// The screen shows ten lines; the failure report needs all of them.
+		fmt.Fprintf(os.Stderr, "newfs_apfs output (%v):\n%s\n", err, out)
 		return fmt.Errorf("newfs_apfs did not format disk0s1 (%v): %s", err, lastLines(out, 10))
 	}
 	return nil

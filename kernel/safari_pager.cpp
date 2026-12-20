@@ -18,6 +18,7 @@
 #include <zstd_seekable.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <climits>
 #include <cstring>
@@ -111,9 +112,14 @@ bool fetch(unsigned i) {
   }
   while (__atomic_load_n(state, __ATOMIC_ACQUIRE) == kRequested) {
     if (syscall(SYS_futex, state, FUTEX_WAIT, kRequested, &kTimeout, nullptr, 0) < 0 &&
-        errno != EINTR && errno != EAGAIN) return false;
+        errno != EINTR && errno != EAGAIN) {
+      logf("safari-pager error frame=%u wait errno=%d", i, errno);
+      return false;
+    }
   }
-  return __atomic_load_n(state, __ATOMIC_ACQUIRE) == kReady;
+  unsigned final_state = __atomic_load_n(state, __ATOMIC_ACQUIRE);
+  if (final_state != kReady) logf("safari-pager error frame=%u state=%u", i, final_state);
+  return final_state == kReady;
 }
 
 // File-backed compressed bytes are reclaimable. Close each source descriptor
@@ -244,6 +250,7 @@ static bool expose(const Region& r, size_t i, bool fault) {
   size_t hi = std::min(r.offset + r.length, (i + 1) * kFrame);
   uint64_t at = r.base + (lo - r.offset);
   if (mprotect(reinterpret_cast<void*>(at), hi - lo, r.prot)) {
+    logf("safari-pager error mprotect %#llx+%#zx prot=%d errno=%d", (unsigned long long)at, hi - lo, r.prot, errno);
     __atomic_store_n(slot, 0, __ATOMIC_RELEASE);
     return false;
   }
@@ -271,25 +278,38 @@ bool prepare_packed(uint64_t addr, uint64_t len) {
 // regions are eligible. Clip first and last frames to the mapping bounds.
 bool packed_fault(uint64_t addr, const unsigned char* context, uint64_t remaining) {
   if (!started) return false;
+  // A crash inside this handler is silent (SIGSEGV is blocked here), so the first
+  // few faults of each process leave a line; a death right after one points here.
+  static std::atomic<unsigned> logged{0};
+  auto note = [&](const char* what, unsigned long long v) {
+    if (logged.fetch_add(1, std::memory_order_relaxed) < 6)
+      logf("safari-pager fault pid=%d addr=%#llx %s %#llx", static_cast<int>(syscall(SYS_getpid)),
+           (unsigned long long)addr, what, v);
+  };
   for (unsigned j = 0; j < ranges; ++j) {
     auto& r = regions[j];
     if (r.mutable_data || addr < r.base || addr - r.base >= r.length) continue;
     for (;;) {
-      if (remaining < sizeof(_aarch64_ctx)) return false;
+      if (remaining < sizeof(_aarch64_ctx)) { note("no esr record, left", remaining); return false; }
       auto* h = reinterpret_cast<const _aarch64_ctx*>(context);
-      if (h->size < sizeof(*h) || h->size > remaining) return false;
+      if (h->size < sizeof(*h) || h->size > remaining) { note("bad record size", h->size); return false; }
       if (h->magic == ESR_MAGIC && h->size >= sizeof(esr_context)) {
         auto esr = reinterpret_cast<const esr_context*>(context)->esr;
         auto ec = (esr >> 26) & 63;
-        if (!(ec == 0x24 && !(esr & (1u << 6))) && !(ec == 0x20 && (r.prot & PROT_EXEC)))
+        if (!(ec == 0x24 && !(esr & (1u << 6))) && !(ec == 0x20 && (r.prot & PROT_EXEC))) {
+          note("esr rejected", esr);
           return false;
+        }
         break;
       }
       remaining -= h->size;
       context += h->size;
     }
     size_t i = (r.offset + (addr - r.base)) / kFrame;
-    return expose(r, i, true);
+    note("frame", i);
+    bool ok = expose(r, i, true);
+    if (!ok) note("not exposed, frame", i);
+    return ok;
   }
   return false;
 }
