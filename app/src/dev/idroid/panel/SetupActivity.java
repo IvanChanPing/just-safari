@@ -160,6 +160,18 @@ public final class SetupActivity extends Activity {
         if (immersive != null) immersive.apply();  // 从系统权限/设置页返回后重新隐藏系统栏
         render();  // what the user did elsewhere (Settings) shows on coming back
         main.post(tick);
+        // A stream the user started and did not cancel continues by itself after Android
+        // stopped the app; the receiver skips every saved chunk. A failure in this process
+        // (phase FAILED) waits for the user's Resume tap instead of looping.
+        android.content.SharedPreferences stream = getSharedPreferences("stream", MODE_PRIVATE);
+        String code = stream.getString("code", null);
+        if (code != null && stream.getBoolean("auto", false) && !DownloadService.running()
+                && Device.current(this) == Device.PHONE && !Kernel.hasFirmware(this)
+                && FirmwareInstall.boxDir(this).isDirectory()
+                && FirmwareInstall.status.phase != FirmwareInstall.Phase.FAILED) {
+            DownloadService.startSafari(this, code);
+            main.postDelayed(this::render, 300);
+        }
     }
 
     @Override
@@ -447,7 +459,7 @@ public final class SetupActivity extends Activity {
                         render();
                         return;
                     }
-                    prefs.edit().putString("code", code).apply();
+                    prefs.edit().putString("code", code).putBoolean("auto", true).apply();
                     DownloadService.startSafari(this, code);
                 }).show();
     }

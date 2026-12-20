@@ -38,6 +38,9 @@ public final class DownloadService extends Service {
     private static volatile FirmwareInstall installing;
     private static volatile boolean localRun;
     private static volatile boolean cancelled;
+    // A box stream survives process death: Android redelivers its start (with the setup code)
+    // and the receiver skips every chunk already saved. Other runs keep START_NOT_STICKY.
+    private static volatile boolean boxRun;
     private static boolean cleaning;  // main thread
     static boolean cleaning() { return cleaning; }
     static void clean(Context c, Device device) {
@@ -84,8 +87,15 @@ public final class DownloadService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        String action = intent == null ? null : intent.getAction();
+        // Only box streams ask for redelivery, so a null restart intent is never ours to run.
+        if (intent == null) {
+            if (running == null) stopSelf();
+            return START_NOT_STICKY;
+        }
+        String action = intent.getAction();
         if (PAUSE.equals(action)) {
+            // The user stopped it: opening the app must not start it again by itself.
+            getSharedPreferences("stream", MODE_PRIVATE).edit().remove("auto").apply();
             if (cleaning) return START_NOT_STICKY;
             if (localRun) { cancelled = true; if (installing != null) installing.stop(); return START_NOT_STICKY; }
             if (installing != null) return START_NOT_STICKY;  // it would start over: it goes on
@@ -113,7 +123,9 @@ public final class DownloadService extends Service {
             // service, so best with iDroid open.
             Log.w("iDroid", "firmware download: not let into the foreground", e);
         }
-        if (running != null) return START_NOT_STICKY;
+        if (running != null) return boxRun ? START_REDELIVER_INTENT : START_NOT_STICKY;
+        boxRun = selective && intent.getStringExtra("setupCode") != null;
+        if ((flags & START_FLAG_REDELIVERY) != 0) FirmwareInstall.sendRestartReport(this);
         final FirmwareDownload d = new FirmwareDownload(this);
         running = d;
         cancelled = false;
@@ -144,6 +156,7 @@ public final class DownloadService extends Service {
                     running = null;
                     installing = null;
                     localRun = false;
+                    boxRun = false;
                     cleaning = false;
                     if (wake.isHeld()) wake.release();
                     if (wifi.isHeld()) wifi.release();
@@ -155,7 +168,7 @@ public final class DownloadService extends Service {
             }
         }, "firmware download").start();
         if (!cleanup) main.postDelayed(update, 1000);
-        return START_NOT_STICKY;
+        return boxRun ? START_REDELIVER_INTENT : START_NOT_STICKY;
     }
 
     // Android 15+ limits background dataSync time. End the service promptly;

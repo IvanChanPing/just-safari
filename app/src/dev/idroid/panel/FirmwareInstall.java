@@ -252,11 +252,25 @@ final class FirmwareInstall {
      * fwprep.log (fwprep truncates it per run; it holds ikernel/newfs_apfs output) is posted to
      * the project's log collector on a background thread. Best effort, bounded to 256 KiB.
      */
+    /** Sent when Android redelivers a box stream after the process died: the recorded exit reasons. */
+    static void sendRestartReport(Context context) {
+        StringBuilder why = new StringBuilder("restart after process death\n");
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            android.app.ActivityManager am = context.getSystemService(android.app.ActivityManager.class);
+            for (android.app.ApplicationExitInfo e : am.getHistoricalProcessExitReasons(null, 0, 5))
+                why.append("exit ").append(e.getTimestamp()).append(" reason=").append(e.getReason())
+                        .append(" status=").append(e.getStatus()).append(" importance=").append(e.getImportance())
+                        .append(" pss=").append(e.getPss()).append(" rss=").append(e.getRss())
+                        .append(" process=").append(e.getProcessName()).append(" ").append(e.getDescription()).append('\n');
+        }
+        sendFailureReport(context, null, why.toString());
+    }
+
     private static void sendFailureReport(Context context, File log, String error) {
         new Thread(() -> {
             try {
                 byte[] tail = new byte[0];
-                if (log.isFile()) {
+                if (log != null && log.isFile()) {
                     try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(log, "r")) {
                         long len = f.length(), from = Math.max(0, len - 262144);
                         tail = new byte[(int) (len - from)];
