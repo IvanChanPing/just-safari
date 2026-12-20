@@ -160,6 +160,13 @@ jobs:
           cache="$D/root/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld"
           sudo test -s "$cache/.safari-packed-v1"
           test "$(grep -c '^packing ' out/install.log)" = 81
+          # Observe each archive before releasing the expanded source. Keep
+          # these samples separate from the six stable installer boundaries.
+          awk '/^storage-pack / {print}' out/install.log > out/packing-space.txt
+          awk '$2 != "pack-" NR || $3 <= 0 {bad=1}
+               $3 > peak {peak=$3}
+               END {print "largest library sample", peak; exit (bad || NR != 81 || peak >= 9000000000)}' out/packing-space.txt
+          awk '$3 >= 9000000000 && $1 == "step" {exit 1}' out/storage.txt
           sudo install -m 755 guest/idroid-dns "$D/root/usr/libexec/idroid-dns"
           docker run --rm -v "$D:/data" -v "$PWD/guest/fwprep:/usr/local/bin/fwprep:ro" \
             --entrypoint /usr/local/bin/fwprep "$IMG" job -root /data/root
