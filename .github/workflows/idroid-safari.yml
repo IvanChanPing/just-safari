@@ -104,6 +104,19 @@ jobs:
             cat out/storage.txt
           fi
           [ "${{ inputs.app }}" = measure ] || rm -f "$D/firmware/fw.ipsw"; df -h "$D" | tee -a out/install.log
+      - name: Load the reference trace for the isolated page coverage trial
+        if: inputs.app == 'measure' && inputs.tag == 'page-trial'
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50621022840
+          name: idroid-safari-partial2
+          path: profile
+      - name: Measure a sparse guest before the normal Safari UI checks
+        if: inputs.app == 'measure' && inputs.tag == 'page-trial'
+        run: |
+          sudo python3 js/tools/safari_pages.py "$D/root" profile/phases.json "$RUNNER_TEMP/full-cache"
+          sudo du -s -B1 "$D/root" | tee out/page-trial.txt
       # measure: the AEA segment and cluster size of the two big images (aea/segment_info_test.go, read from the real
       # IPSW with Apple's key server key), which set how much a partial download fetches around each needed file
       - uses: actions/setup-go@v7
