@@ -201,6 +201,7 @@ type fileTarget struct {
 type entryFilter func(dir string, entries []apfs.Entry) []apfs.Entry
 
 type extractOptions struct {
+	serial     bool // ordered extraction for the selective phone cache only
 	filter     entryFilter
 	afterWrite func(path string) error // once per inode, before making other names
 	skipEmpty  func(rel string) bool   // optional, only after filtering out unselected files
@@ -282,7 +283,13 @@ func extract(img *image, from, dest string, opts extractOptions, progress func(f
 			close(stop)
 		})
 	}
-	for i := 0; i < workers; i++ {
+	// A single consumer keeps dependency order and limits simultaneous
+	// expanded libraries. Other volumes retain their normal parallelism.
+	count := workers
+	if opts.serial {
+		count = 1
+	}
+	for i := 0; i < count; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
