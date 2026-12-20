@@ -40,10 +40,16 @@ jobs:
         working-directory: /mnt/cf
         run: |
           B=https://ci.android.com/builds/submitted/$BID/$TGT/latest/raw
-          curl -fsSL -o img.zip "$B/aosp_cf_arm64_phone-img-$BID.zip"
-          curl -fsSL -o host.tar.gz "$B/cvd-host_package.tar.gz"
-          ls -l img.zip host.tar.gz | tee $OUT/downloads.txt
-          tar xzf host.tar.gz && unzip -q img.zip && rm img.zip host.tar.gz
+          set -x
+          # Record what each download really returned; the first run's failure left no readable log.
+          for f in "aosp_cf_arm64_phone-img-$BID.zip:img.zip" "cvd-host_package.tar.gz:host.tar.gz"; do
+            curl -sSL --retry 3 -o "${f#*:}" -w "${f%%:*} http=%{http_code} bytes=%{size_download} url=%{url_effective}\n" "$B/${f%%:*}" 2>&1 | tee -a $OUT/downloads.txt
+          done
+          ls -l img.zip host.tar.gz | tee -a $OUT/downloads.txt; file img.zip host.tar.gz | tee -a $OUT/downloads.txt
+          df -h /mnt | tee -a $OUT/downloads.txt
+          tar xzf host.tar.gz 2>&1 | tail -5 | tee -a $OUT/downloads.txt
+          unzip -q img.zip 2>&1 | tail -5 | tee -a $OUT/downloads.txt
+          test -x bin/launch_cvd && rm img.zip host.tar.gz
           { file bin/launch_cvd; ls bin | head -80; ls *.img; } | tee $OUT/tree.txt
       - name: Boot (QEMU, emulated ARM64 CPU)
         working-directory: /mnt/cf
@@ -80,7 +86,8 @@ jobs:
       - name: Collect logs
         if: always()
         run: |
-          ADB="/usr/local/lib/android/sdk/platform-tools/adb -s 0.0.0.0:6520"
+          # Every adb call is time-limited: with no booted device adb waits forever.
+          ADB="timeout 60 /usr/local/lib/android/sdk/platform-tools/adb -s 0.0.0.0:6520"
           $ADB logcat -d > $OUT/logcat.txt 2>&1 || true
           $ADB logcat -b crash -d > $OUT/crash.txt 2>&1 || true
           cp -r $CF/cuttlefish_runtime/*.log $CF/cuttlefish_runtime/logs $OUT/ 2>/dev/null || true
