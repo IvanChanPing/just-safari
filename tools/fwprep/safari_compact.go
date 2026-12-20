@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	apfs "github.com/blacktop/go-apfs"
 )
@@ -111,14 +112,40 @@ func (s *safariStream) options(root, dir string) extractOptions {
 	}
 }
 
+// Both preflight and installation return a single line to FirmwareInstall.
+// Output captures bounded stderr on failure. Never include a message body
+// from the network or silently accept a failed comparison.
+func runSafariPack(helper, source, archive string) error {
+	cmd := exec.Command(helper, source, archive)
+	if _, err := cmd.Output(); err != nil {
+		if exit, ok := err.(*exec.ExitError); ok {
+			detail := strings.Join(strings.Fields(string(exit.Stderr)), " ")
+			if detail != "" {
+				return fmt.Errorf("%s: %.320s (%w)", filepath.Base(source), detail, err)
+			}
+		}
+		return fmt.Errorf("%s: %w", filepath.Base(source), err)
+	}
+	return nil
+}
+
+// Exercise the signed helper on its own multi-frame executable before any
+// Apple request. Only the disposable probe is removed, never cached ranges.
+func checkSafariPack(helper, firmware string) error {
+	dir, err := os.MkdirTemp(firmware, "pack-check-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	return runSafariPack(helper, helper, filepath.Join(dir, "check.map"))
+}
+
 // The helper verifies every decoded frame before it publishes the archive.
 // CI samples this high-water point with writes stopped and both files present.
 func (s *safariStream) pack(path string) error {
 	fmt.Printf("packing %d %d\n", s.processed+1, safariSubcaches)
-	cmd := exec.Command(s.helper, path, path+".map")
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("verify %s: %w", filepath.Base(path), err)
+	if err := runSafariPack(s.helper, path, path+".map"); err != nil {
+		return fmt.Errorf("verify %w", err)
 	}
 	s.sample(fmt.Sprintf("pack-%d", s.processed+1))
 	if err := retainSafariHeader(path); err != nil {
