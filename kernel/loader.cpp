@@ -154,14 +154,11 @@ void map_cache_file(const char* host_path, bool first) {
     // dyld_hw_tpro in apple[]).
     void* r;
 #ifdef SAFARI_PAGER
-    // Keep preceding mappings intact. CI checks the final LINKEDIT offset
-    // against the retained prefix before this mapping can be accessed.
-    if (std::string_view(host_path).ends_with(".dyldlinkedit") && i + 1 == mcount) {
-      struct stat prefix{};
-      if (first || fstat(fd, &prefix) || static_cast<uint64_t>(prefix.st_size) != cm.file_off ||
-          cm.init_prot != 1 || (cm.max_prot & 2))
-        fatal("safari-pager error unsupported mapping");
-      r = map_linkedit(host_path, cm.addr, cm.size, cm.file_off);
+    // The main file identifies the cache. Use the same verified backing
+    // for all other mappings here and on exec, including writable constants.
+    if (!first) {
+      r = map_packed(host_path, cm.addr, cm.size, cm.file_off, to_host_prot(cm.init_prot),
+                     (cm.max_prot | cm.init_prot) & 2);
     } else
 #endif
     {
@@ -845,6 +842,10 @@ void map_shared_cache(const char* guest_dir) {
     map_cache_file(p, false);
   }
   closedir(d);
+#ifdef SAFARI_PAGER
+  // All regions must be registered before the first CPU overlay reads code.
+  start_pager();
+#endif
   g_cache_metal = needs_metal();
   if (g_cache_metal) {
     // An iPad's QuartzCore is the phone's, at the phone's addresses (restore_metal_compositor
@@ -968,8 +969,13 @@ void reset_and_map_shared_cache(const char* guest_dir) {
       for (int m = 0; m < g_nwr_maps; ++m) {
         if (g_wr_maps[m].file_idx != f) continue;
         const WrMap& wm = g_wr_maps[m];
+#ifdef SAFARI_PAGER
+        // Discard the previous process's private writes on every exec.
+        void* r = map_packed(g_wr_files[f], wm.addr, wm.size, wm.file_off, to_host_prot(wm.init_prot), true);
+#else
         void* r = mmap(reinterpret_cast<void*>(wm.addr), wm.size, to_host_prot(wm.init_prot),
                        MAP_PRIVATE | MAP_FIXED, fd, static_cast<off_t>(wm.file_off));
+#endif
         if (r == MAP_FAILED)
           fatal("remap %s @%#llx: %s", g_wr_files[f], (unsigned long long)wm.addr, strerror(errno));
         vm::mark(wm.addr, wm.size, true);
