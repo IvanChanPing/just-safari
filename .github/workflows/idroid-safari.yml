@@ -144,7 +144,7 @@ jobs:
             sudo cmp "$stage/original/$name" "$cache/$name"
           done < "$stage/files"
           echo '82 cache files restored and compared' | tee -a out/seekable.txt
-      - name: Prepare full mappings before packing the final read-only LINKEDIT region
+      - name: Verify and pack all secondary caches after CPU and DNS preparation
         if: inputs.app == 'measure' && inputs.tag == 'pager'
         run: |
           set -euo pipefail
@@ -156,17 +156,19 @@ jobs:
           sha256sum guest/ikernel | tee -a out/machine.txt
           cmake -S js -B native -DSAFARI_SEEKABLE=ON -DCMAKE_BUILD_TYPE=Release
           cmake --build native --target safari-pack --parallel 3
-          src="$D/root/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e.81.dyldlinkedit"
-          stage="$RUNNER_TEMP/linkedit"
-          mkdir -m 700 "$stage"
-          # Run the real versioned patch refresh on intact files. The normal
-          # boot repeats job and must find the resulting stamp current.
+          cache="$D/root/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld"
+          stage="$RUNNER_TEMP/safari-archives"
+          mkdir -m 700 "$stage" "$stage/original" "$stage/restored" "$stage/headers"
+          # Perform the entrypoint's DNS setup and real job refresh once,
+          # while every code offset is still available for CPU preparation.
+          sudo install -m 755 guest/idroid-dns "$D/root/usr/libexec/idroid-dns"
           docker run --rm -v "$D:/data" -v "$PWD/guest/fwprep:/usr/local/bin/fwprep:ro" \
             --entrypoint /usr/local/bin/fwprep "$IMG" job -root /data/root
           sudo test -s "$D/root/System/Library/Caches/idroid/cache-patches.version"
-          sudo python3 - "$src" "$stage/header" <<'PY' | tee out/mappings.txt
+          sudo python3 - "$cache" "$stage" <<'PY' | tee out/mappings.txt
           import pathlib, re, struct, sys
-          target, prefix = map(pathlib.Path, sys.argv[1:])
+          cache, stage = map(pathlib.Path, sys.argv[1:])
+          target = cache / 'dyld_shared_cache_arm64e'
           files = sorted(p for p in target.parent.iterdir()
                          if re.fullmatch(r'dyld_shared_cache_arm64e(\.[0-9]+(\.dyld[a-z]+)?)?', p.name))
           if len(files) != 82 or target not in files:
@@ -186,22 +188,31 @@ jobs:
                       if offset < end or offset + length > size:
                           raise ValueError("invalid mapping extent")
                       end = offset + length
-                  if p == target:
-                      if offset < table + count * 32 or initial != 1 or maximum & 2 or not length:
-                          raise ValueError("expected final read-only region")
+                      if (addr | length | offset) % 16384 or not length:
+                          raise ValueError("unusable guest mapping")
+                  if p != target:
+                      if table + count * 32 > 16384:
+                          raise ValueError("mapping table exceeds retained header")
                       f.seek(0)
-                      with prefix.open('xb') as out:
-                          out.write(f.read(offset))
-                      if prefix.stat().st_size != offset:
-                          raise ValueError("short prefix")
+                      with (stage / 'headers' / p.name).open('xb') as out:
+                          out.write(f.read(16384))
           PY
-          sudo ln "$src" "$stage/original"
-          sudo test ! -e "$src.map"
-          sudo native/safari-pack "$src" "$src.map" "$stage/restored"
-          sudo cmp "$stage/original" "$stage/restored"
-          sudo cmp -n "$(sudo stat -c %s "$stage/header")" "$stage/header" "$stage/original"
-          sudo mv "$stage/header" "$src"
-          sudo du -B1 "$stage/original" "$src" "$src.map" | tee out/pager.txt
+          awk '$2 == 0 && $1 != "dyld_shared_cache_arm64e" {print $1}' out/mappings.txt > "$stage/files"
+          test "$(wc -l < "$stage/files")" = 81
+          # Original and comparison copies live outside the guest mount.
+          # Switch only after every archive independently matches its source.
+          while IFS= read -r name; do
+            src="$cache/$name"
+            sudo ln "$src" "$stage/original/$name"
+            sudo test ! -e "$src.map"
+            sudo native/safari-pack "$src" "$src.map" "$stage/restored/$name"
+            sudo cmp "$stage/original/$name" "$stage/restored/$name"
+            sudo cmp -n 16384 "$stage/headers/$name" "$src"
+          done < "$stage/files"
+          while IFS= read -r name; do
+            sudo mv "$stage/headers/$name" "$cache/$name"
+          done < "$stage/files"
+          sudo du -s -B1 "$stage/original" "$cache" | tee out/pager.txt
           sudo du -sx -B1 "$D" >> out/pager.txt
       - name: Load the reference trace for the isolated page coverage trial
         if: inputs.app == 'measure' && inputs.tag == 'page-trial'
@@ -293,7 +304,7 @@ jobs:
               print("written; read back:", {k: len(v) for k, v in back.items() if isinstance(v, dict)})
           PY
       - name: Account for allocated blocks before boot
-        if: inputs.app == 'measure' && inputs.tag == 'allocation'
+        if: inputs.app == 'measure' && (inputs.tag == 'allocation' || inputs.tag == 'pager')
         run: |
           set -o pipefail
           # Include directories and the sibling sparse disk. NUL separates records.
@@ -358,8 +369,13 @@ jobs:
           if [ "${{ inputs.app }}" = measure ]; then
             extra=(-v "$PWD/guest/fwprep:/usr/local/bin/fwprep:ro" -v "$PWD/guest/ikernel:/usr/local/bin/ikernel:ro")
           fi
+          # The packed run has already registered DNS and refreshed overlays.
+          # Mounting DNS again would rerun fwprep against shortened headers.
+          if [ "${{ inputs.app }}" != measure ] || [ "${{ inputs.tag }}" != pager ]; then
+            extra+=(-v "$PWD/guest/idroid-dns:/opt/idroid/guest/idroid-dns:ro")
+          fi
           docker run -d --name idroid --platform linux/arm64 --security-opt seccomp=unconfined "${extra[@]}" \
-            -p 127.0.0.1:27042:27042 -p 127.0.0.1:8080:8080 -v "$D:/data" -v "$PWD/guest/idroid-dns:/opt/idroid/guest/idroid-dns:ro" "$IMG"
+            -p 127.0.0.1:27042:27042 -p 127.0.0.1:8080:8080 -v "$D:/data" "$IMG"
           t0=$(date +%s); up=0; echo "$t0" > out/t-boot
           for i in $(seq 1 720); do   # up to 60 min for the panel link to answer, checked every 5 s
             if timeout 40 python3 idroid/tools/panel.py shot "out/shots/first.png" >/dev/null 2>&1; then up=1; break; fi
@@ -421,13 +437,14 @@ jobs:
         run: |
           set -euo pipefail
           sudo du -sx -B1 "$D" >> out/pager.txt
-          grep 'safari-pager mapped' out/docker.log | tee -a out/pager.txt
+          grep 'safari-pager mapped files=81 regions=106 ' out/docker.log | tee -a out/pager.txt
+          mapped=$(awk '$1 != "dyld_shared_cache_arm64e" {n += $4} END {printf "%.0f", n}' out/mappings.txt)
           if grep -E 'safari-pager error|cache mapping .*out of range|ikernel: fatal:' out/docker.log; then exit 1; fi
-          awk -F'frame=| bytes=' '/safari-pager ready/ {bytes += $3; n++; if (seen[$2]++) duplicates++}
-            END {print n, bytes, duplicates+0; exit !(n > 0 && bytes > 0 && bytes < 697335808 && !duplicates)}' out/docker.log | tee -a out/pager.txt
+          awk -v mapped="$mapped" -F'frame=| bytes=' '/safari-pager ready/ {bytes += $3; n++; if (seen[$2]++) duplicates++}
+            END {print n, bytes, duplicates+0; exit !(n > 0 && bytes > 0 && bytes < mapped && !duplicates)}' out/docker.log | tee -a out/pager.txt
           grep -q '"complete"' out/checks.jsonl
       - name: Account for allocated blocks after shutdown
-        if: always() && inputs.app == 'measure' && inputs.tag == 'allocation' && hashFiles('out/pre.bytes') != ''
+        if: always() && inputs.app == 'measure' && (inputs.tag == 'allocation' || inputs.tag == 'pager') && hashFiles('out/pre.bytes') != ''
         run: |
           set -o pipefail
           # Same fields and filesystem boundary as before boot. No file contents.
