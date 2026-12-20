@@ -1106,8 +1106,26 @@ int shown(int* link, Shown* out, int max, uint32_t timeout_ms, unsigned feedback
   return gpulink::read_shown(rp, out, max);
 }
 
+// All guest children must inherit one backing object. Creating it on first use
+// would give different processes unrelated pixels for the same surface ID.
+void init_software_surfaces() {
+  // The five-site software run used 316 MB on disk. Cap the sparse arena and
+  // let ram_room fall back to individual files when it cannot fit a surface.
+  constexpr uint64_t capacity = 384ull << 20;
+  int fd = static_cast<int>(syscall(SYS_memfd_create, "idroid-software-surfaces", 1 /* MFD_CLOEXEC */));
+  if (fd >= 0) fd = prefer_private(fd);
+  if (fd < fileport::kPrivate || ftruncate(fd, static_cast<off_t>(capacity)) != 0) {
+    if (fd >= 0) ::close(fd);
+    logf("ikernel: software surface RAM unavailable, using files");
+    return;
+  }
+  g_ram_size = capacity;
+  g_ram_fd = fd;
+  logf("ikernel: software surface RAM ready");
+}
+
 bool surface_ram(int* fd, uint64_t* size) {
-  if (g_host.empty()) return false;
+  if (g_host.empty() && g_ram_fd < 0) return false;
   std::lock_guard<std::mutex> hold(g_ram_lock);
   if (g_ram_fd >= 0 && g_ram_fd < fileport::kPrivate && !owns_low_ram_fd()) {
     g_ram_fd = -1;
