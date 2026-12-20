@@ -1039,11 +1039,20 @@ func jobCmd(args []string) (result error) {
 	if stageErr != nil || jobErr != nil || packagesErr != nil {
 		return errors.Join(packagesErr, stageErr, jobErr)
 	}
-	if err := refreshCachePatches(*root); err != nil {
-		return errors.Join(err, ensureOwnJobs(*root))
+	// Compact installs prepare and verify all CPU overlays before publication.
+	// Recheck their identity on every job without patching compressed headers.
+	cacheDir := filepath.Join(*root, "private/preboot/Cryptexes/OS", iosCacheDir)
+	packed, cacheErr := packedSafari(cacheDir)
+	if cacheErr != nil {
+		return errors.Join(cacheErr, ensureOwnJobs(*root))
 	}
-	if err := refreshSoftPacga(*root, pacgaByCore); err != nil {
-		return errors.Join(err, ensureOwnJobs(*root))
+	if !packed {
+		if err := refreshCachePatches(*root); err != nil {
+			return errors.Join(err, ensureOwnJobs(*root))
+		}
+		if err := refreshSoftPacga(*root, pacgaByCore); err != nil {
+			return errors.Join(err, ensureOwnJobs(*root))
+		}
 	}
 	if !isWatch(*root) {
 		// Wi-Fi registration can retry next boot. A damaged preferences
@@ -1073,8 +1082,10 @@ func jobCmd(args []string) (result error) {
 		}
 		fmt.Fprintf(os.Stderr, "fwprep: cannot register the packages' launch daemons: %v\n", err)
 	}
-	if err := saveCPUOverlay(filepath.Join(*root, "private/preboot/Cryptexes/OS", iosCacheDir)); err != nil {
-		return err
+	if !packed {
+		if err := saveCPUOverlay(cacheDir); err != nil {
+			return err
+		}
 	}
 	// The app runs this before every boot.
 	clearSetAside(*root)
