@@ -134,6 +134,7 @@ func install(args []string) error {
 	root := fl.String("root", "", "the root to make")
 	ikernel := fl.String("ikernel", "", "ikernel, which runs the firmware's newfs_apfs for the disk")
 	local := fl.Bool("local-ipsw", false, "read a seekable IPSW on stdin or a passed descriptor")
+	profile := fl.String("safari-profile", "", "retrieve Safari files by HTTP range from the pinned phone IPSW")
 	socket := fl.String("local-ipsw-socket", "", "private Unix socket for IPSW descriptor")
 	keep := fl.Bool("keep", false, "keep the images afterwards")
 	device := fl.String("device", phoneDevice, "the device the firmware is for")
@@ -147,7 +148,26 @@ func install(args []string) error {
 	}
 	img := func(name string) string { return filepath.Join(*firmware, name) }
 	open := func(name string) (*image, error) { return openImage(img(name)) }
-	if *local {
+	var observed map[string]bool
+	if *profile != "" {
+		if *device != phoneDevice || *local || *socket != "" {
+			return fmt.Errorf("selective setup requires the phone and no local source")
+		}
+		paths, err := os.ReadFile(*profile)
+		if err != nil {
+			return err
+		}
+		observed = make(map[string]bool)
+		for _, name := range strings.Split(string(paths), "\n") {
+			if name != "" {
+				observed[name] = true
+			}
+		}
+		if !observed["sbin/launchd"] || !observed["usr/lib/dyld"] {
+			return fmt.Errorf("profile lacks startup evidence")
+		}
+	}
+	if *local || observed != nil {
 		if err := os.MkdirAll(*firmware, 0700); err != nil {
 			return err
 		}
@@ -160,7 +180,17 @@ func install(args []string) error {
 			}
 			defer source.Close()
 		}
-		archive, err := openLocalIPSW(source, fw)
+		var archive *localIPSW
+		var err error
+		if observed != nil {
+			var remote *safariSource
+			archive, remote, err = openSafariSource(*firmware, fw)
+			defer func() {
+				fmt.Fprintf(os.Stderr, "Safari ranges: requests=%d received=%d reserved=%d\n", remote.requests.Load(), remote.received.Load(), remote.reserved.Load())
+			}()
+		} else {
+			archive, err = openLocalIPSW(source, fw)
+		}
 		if err != nil {
 			return err
 		}
@@ -224,6 +254,11 @@ func install(args []string) error {
 		normal := systemOpts.filter
 		systemOpts.filter = func(dir string, entries []apfs.Entry) []apfs.Entry {
 			entries = normal(dir, entries)
+			if observed != nil {
+				entries = slices.DeleteFunc(entries, func(e apfs.Entry) bool {
+					return e.Type == uint16(types.DT_REG) && !safariKeep(filepath.Join(dir, e.Name), observed)
+				})
+			}
 			if dir != "private/var/staged_system_apps" {
 				return entries
 			}
@@ -326,7 +361,7 @@ func install(args []string) error {
 		return fmt.Errorf("device identity: %w", err)
 	}
 	treePath := img(fw.deviceTree)
-	if *local {
+	if *local || observed != nil {
 		treePath += ".local"
 	}
 	if err := installRegistry(*root, treePath); err != nil {
@@ -350,7 +385,7 @@ func install(args []string) error {
 			return err
 		}
 	}
-	if !*keep && !*local {
+	if !*keep && !*local && observed == nil {
 		for _, name := range []string{fw.systemImage, fw.cryptexImage, fw.appCryptexImage} {
 			if name == "" {
 				continue
