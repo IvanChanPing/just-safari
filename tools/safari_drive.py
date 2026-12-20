@@ -2,6 +2,7 @@
 """Gate iDroid panel actions on current frames, or inspect a retained frame offline."""
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -13,6 +14,11 @@ OUT = Path("out")
 # navigation, including the first launch, without relying on fixed delays.
 WINDOW = 120
 PANEL_TIMEOUT = 20  # Same bounded shot call as idroid-safari.yml.
+# The positive control had consecutive 15 s bins with no new firmware reads.
+# Require two such intervals, with the original 15 minute boot bound.
+SAMPLE_SECONDS = 15
+QUIET_SECONDS = 2 * SAMPLE_SECONDS
+STARTUP_LIMIT = 900
 PHRASES = {
     "home": ("settings", "wallet", "app store", "maps", "camera"),
     "safari": ("start page", "favorites", "privacy report"),
@@ -107,10 +113,45 @@ def mark(stage):
     )
 
 
+def startup():
+    """Wait for stable file use on the visible Home screen. Keep a CPU/IO timeline."""
+    root = Path(os.environ["D"]) / "root"
+    started = time.monotonic()
+    previous = None
+    next_sample = started
+    while time.monotonic() - started < STARTUP_LIMIT:
+        # Docker samples actual container use while the guest finishes startup.
+        stats = subprocess.check_output(
+            ["docker", "stats", "--no-stream", "--format", "{{json .}}", "idroid"],
+            text=True, timeout=PANEL_TIMEOUT,
+        )
+        log("resources", json.loads(stats), "")
+        if time.monotonic() < next_sample:
+            continue
+        # All original atimes were reset before boot. Exclude guest writes.
+        rows = subprocess.check_output([
+            "sudo", "find", str(root), "-xdev", "-type", "f",
+            "-anewer", "out/t-boot", "!", "-newer", "out/t-boot", "-printf", "%i\\0",
+        ])
+        files = frozenset(rows.split(b"\0")) - {b""}
+        now = time.monotonic()
+        next_sample = now + SAMPLE_SECONDS
+        log("original-files", len(files), "")
+        if files != previous:
+            previous = files
+            stable = now
+        elif files and now - stable >= QUIET_SECONDS:
+            confirm("home", "home-settled")
+            return
+    raise TimeoutError("startup file activity did not settle")
+
+
 def navigate():
     """Called after panel startup. Coordinates use the recorded 1170 by 2532 layout."""
     confirm("home", "home-confirmed")
     mark("home")
+    startup()
+    mark("settled")
     (OUT / "t-safari").write_text(f"{int(time.time())}\n")
     panel("tap", 0.385, 0.935)
     _, owner = confirm("safari", "m-safari")
