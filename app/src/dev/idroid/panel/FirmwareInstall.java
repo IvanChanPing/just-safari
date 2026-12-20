@@ -171,6 +171,7 @@ final class FirmwareInstall {
             GuestFiles.cancelAppCryptexBackfill(root);
             if (root.exists() && !deleteTree(root)) throw new IOException("cannot remove the old " + root);
             if (!staging.renameTo(root)) throw new IOException("cannot rename " + staging);
+            if (selective) releaseSafariDownload(home);
             status.done = total();
             status.phase = Phase.DONE;
             Log.i(TAG, "firmware installed");
@@ -195,6 +196,23 @@ final class FirmwareInstall {
             // fails: free it, or the guide's storage check counts it against the retry.
             if (status.phase != Phase.DONE) deleteTree(staging);
         }
+    }
+
+    // Keep retry data through cancellation, failed installs and uncertain publication.
+    private void releaseSafariDownload(File home) {
+        try {
+            FileDescriptor dir = Os.open(home.getPath(), OsConstants.O_RDONLY | OsConstants.O_DIRECTORY, 0);
+            try {
+                Os.fsync(dir);
+            } finally {
+                Os.close(dir);
+            }
+        } catch (android.system.ErrnoException e) {
+            Log.w(TAG, "Keeping Safari download because the install directory did not sync", e);
+            return;
+        }
+        if (!deleteTree(new File(FirmwareDownload.dir(context), "ranges-24B156")))
+            Log.w(TAG, "Could not release all Safari setup files");
     }
 
     private String integrityError(Device device, String error) {
