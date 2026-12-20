@@ -4,4 +4,9 @@
     <string name="js_local_firmware">Use an existing %1$s %2$s (%3$s) IPSW for %4$s. This build blocks the %5$s firmware download because it exceeds the 1 GB limit.</string>
     <string name="js_partial_firmware">An incomplete download is still on this device. Remove it before choosing a local file.</string>
     <string name="js_download_blocked">Firmware download exceeds the 1 GB limit. Choose a local IPSW in setup.</string>
+    <string name="js_setup">Install Safari and supporting iOS files directly from Apple. No full IPSW required. The test download used 3.90 GB.</string>
+    <string name="js_start">Set up Safari · 3.90 GB</string>
+    <string name="js_confirm">This experimental option exceeds the 1 GB target. Use Wi-Fi. Each attempt requests up to 3.90 GB of firmware data, plus network overhead. Setup keeps downloaded parts for retries. Keep the app open.</string>
+    <string name="js_download">Download Safari files</string>
+    <string name="js_received">%1$s received this attempt</string>
 </resources>
