@@ -198,3 +198,16 @@
   NEW: .github/workflows/minimal-boot.yml = same remote install (+ -remote-extra paths) + ikernel /sbin/launchd from
   ghcr.io/tiann/idroid:latest on the arm runner; prints the first error. Loop: dispatch with extra=..., read, add, repeat;
   phone only gets a build after the runner reaches SpringBoard/Safari.
+- 2026-12-20 23:10 run 50679127544 FAILED at download step (reason unreadable: job log BlobNotFound after cancel); Collect-logs hung 2 h (adb logcat waits for absent device). Fix 42500dd: download status/size logging + timeout 60 on adb. New run watching (be4j02rhv).
+
+## 2026-12-20 ~23:10 UTC — Cuttlefish run 50692507096 failed: image files 404
+- VERIFIED (downloads.txt in artifact cf-50692507096): build 10449138 aosp_cf_arm64_phone img zip + cvd-host_package both HTTP 404 from storage.googleapis.com (files expired).
+- VERIFIED (ci.android.com /builds/latest probe): aosp-main-throttled / aosp_cf_arm64_only_phone-trunk_staging-userdebug latest = 13282034. aosp_cf_arm64_phone on aosp-main still points at dead 10449138.
+- Commit 721a995: workflow now uses 13282034 + arm64_only target, curl -f + pipefail. New run started by push.
+- NEXT: read the new run's downloads/boot/launch results.
+- 2026-12-21 VERIFIED minimal-boot runs 50689203109 (12 rounds) + 50690859319 (40 rounds), owner's add-only-what-the-error-names
+  loop on the arm runner: EVERY round died in launchd (pid 1) with a fault inside a not-kept subcache; 51 subcaches added one by
+  one (.01 .03 .05 .11 .21 .24 ... .52), root grew 9.4 MB -> 4.3 GB and launchd still never got past its own start. Later faults
+  sit at subcache starts (0x1a0400000, 0x218400000, 0x220400000, ...): something in launchd's startup touches each subcache in turn.
+  Conclusion from this loop (not from measurements): keeping whole subcache files cannot fit 3 GB; only page-level fetch can.
+  NEXT: owner decision (no more phone builds from this path).
