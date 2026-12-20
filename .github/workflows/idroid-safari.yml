@@ -73,38 +73,6 @@ jobs:
           docker cp "$cid:/build/fwprep" "$PWD/guest/fwprep"
           docker rm "$cid"
           sha256sum guest/fwprep | tee -a out/machine.txt
-      - name: Load only the previous run's usage records
-        if: inputs.app == 'measure'
-        uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 50617894993
-          name: idroid-safari-app1
-          path: profile
-      - name: Validate the baseline and prepare a system file selection
-        if: inputs.app == 'measure'
-        run: |
-          python3 - <<'PY'
-          import hashlib, json, os, pathlib
-          profile = pathlib.Path("profile")
-          def checked(name, digest):
-              data = (profile / name).read_bytes()
-              if hashlib.sha256(data).hexdigest() != digest:
-                  raise ValueError(name)
-              return data
-          phases = json.loads(checked("phases.json", "278aca8c073edf3ae9cff01a6641b2377d303bc3db1324b427569aa84c4c70e1"))
-          paths = {os.fsencode(f["Path"]) for p in phases for f in p["Files"]}
-          reads = checked("read-files.txt", "424bd3684ed4dc5222dead4f292a3537785b3446b562fe0b48b3f7fbecba6bf9")
-          for line in reads.split(b"\n"):
-              if line:
-                  size, atime, mtime, name = line.split(b" ", 3)
-                  if float(mtime) < 1797765525:
-                      paths.add(name)
-          paths = sorted(p for p in paths if not p.startswith((b"private/preboot/", b"private/var/containers/")))
-          if len(paths) != 8744:
-              raise ValueError("unexpected file selection")
-          (pathlib.Path(os.environ["D"]) / "selection").write_bytes(b"\n".join(paths))
-          PY
       - name: Install (fwprep, inside iDroid's image)
         run: |
           set -o pipefail
@@ -112,7 +80,7 @@ jobs:
           source='-local-ipsw'
           if [ "${{ inputs.app }}" = measure ]; then
             extra=(-v "$PWD/guest/fwprep:/usr/local/bin/fwprep:ro")
-            source='-safari-profile /data/selection'
+            source='-safari'
             test ! -e "$D/firmware/fw.ipsw"
           fi
           time docker run --rm --platform linux/arm64 -v "$D:/data" "${extra[@]}" -e SOURCE="$source" --entrypoint sh "$IMG" -c \
