@@ -109,6 +109,34 @@ jobs:
             cat out/storage.txt
           fi
           [ "${{ inputs.app }}" = measure ] || rm -f "$D/firmware/fw.ipsw"; df -h "$D" | tee -a out/install.log
+      - name: Verify random access to every prepared cache frame before boot
+        if: inputs.app == 'measure' && inputs.tag == 'seekable'
+        run: |
+          set -euo pipefail
+          cmake -S js -B native -DSAFARI_SEEKABLE=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build native --target safari-pack --parallel 3
+          cache="$D/root/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld"
+          stage="$RUNNER_TEMP/safari-archives"
+          mkdir -m 700 "$stage" "$stage/original" "$stage/packed" "$stage/restored"
+          sudo find "$cache" -maxdepth 1 -type f -name 'dyld_shared_cache_arm64e*' -printf '%f\n' | sort > "$stage/files"
+          test "$(wc -l < "$stage/files")" = 82
+          # Keep source files outside the guest mount until the runner retires.
+          # Reopen the verified archives to exercise restart with no recompression.
+          while IFS= read -r name; do
+            src="$cache/$name"
+            sudo ln "$src" "$stage/original/$name"
+            sudo native/safari-pack "$src" "$stage/packed/$name.zst" "$stage/restored/$name"
+            sudo cmp "$src" "$stage/restored/$name"
+          done < "$stage/files"
+          name=dyld_shared_cache_arm64e
+          sudo native/safari-pack "$cache/$name" "$stage/packed/$name.zst" "$stage/reopened"
+          sudo cmp "$stage/reopened" "$cache/$name"
+          sudo du -s -B1 "$stage"/{original,packed,restored} | tee out/seekable.txt
+          while IFS= read -r name; do
+            sudo mv "$stage/restored/$name" "$cache/$name"
+            sudo cmp "$stage/original/$name" "$cache/$name"
+          done < "$stage/files"
+          echo '82 cache files restored and compared' | tee -a out/seekable.txt
       - name: Load the reference trace for the isolated page coverage trial
         if: inputs.app == 'measure' && inputs.tag == 'page-trial'
         uses: actions/download-artifact@v4
