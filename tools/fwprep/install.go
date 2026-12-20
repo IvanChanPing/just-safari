@@ -203,6 +203,11 @@ func install(args []string) error {
 		var archive *localIPSW
 		var err error
 		if observed != nil {
+			if *packer != "" {
+				if err := checkSafariPack(*packer, *firmware); err != nil {
+					return fmt.Errorf("Safari storage check before download: %w", err)
+				}
+			}
 			var remote *safariSource
 			archive, remote, err = openSafariSource(*firmware, fw)
 			defer func() {
