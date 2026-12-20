@@ -20,7 +20,7 @@ SAMPLE_SECONDS = 15
 QUIET_SECONDS = 2 * SAMPLE_SECONDS
 STARTUP_LIMIT = 900
 PHRASES = {
-    "home": ("settings", "wallet", "app store", "maps", "camera"),
+    "home": ("settings", "camera", "photos"),
     "safari": ("start page", "favorites", "privacy report"),
     "apple": ("apple.com", "iphone"),
     "tip": ("speed up your typing", "continue"),
@@ -149,6 +149,34 @@ def startup():
     raise TimeoutError("startup file activity did not settle")
 
 
+def safari_icon(path):
+    """Find the blue compass in the dock after removable apps change icon spacing.
+
+    Check both the blue dial and red needle in the reference 1170x2532 panel.
+    Ambiguous frames must not send a tap.
+    """
+    from PIL import Image
+
+    with Image.open(path) as frame:
+        if frame.size != (1170, 2532):
+            raise ValueError(f"unexpected panel dimensions {frame.size}")
+        pixels = frame.convert("RGB").load()
+    blue, red = [], []
+    for x in range(35, 1135, 3):
+        for y in range(2260, 2450, 3):
+            r, g, b = pixels[x, y]
+            if b > 155 and b - r > 85 and b > g:
+                blue.append(x)
+            if r > 170 and r - b > 90 and r - g > 65:
+                red.append(x)
+    if not blue or not 120 <= max(blue) - min(blue) <= 215:
+        raise ValueError("no single Safari dial in dock")
+    center = (min(blue) + max(blue)) / 2
+    if not any(abs(x - center) < 70 for x in red):
+        raise ValueError("missing compass needle")
+    return center / 1170
+
+
 def navigate():
     """Called after panel startup. Coordinates use the recorded 1170 by 2532 layout."""
     confirm("home", "home-confirmed")
@@ -156,7 +184,7 @@ def navigate():
     startup()
     mark("settled")
     (OUT / "t-safari").write_text(f"{int(time.time())}\n")
-    panel("tap", 0.385, 0.935)
+    panel("tap", safari_icon(OUT / "shots/home-settled.png"), 0.935)
     _, owner = confirm("safari", "m-safari")
     mark("safari")
     act(owner, "tap", 0.133, 0.604)
