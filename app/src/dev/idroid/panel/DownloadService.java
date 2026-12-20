@@ -121,8 +121,10 @@ public final class DownloadService extends Service {
                     installing = new FirmwareInstall(this, local);
                     if (!cancelled && !Kernel.hasFirmware(this)) installing.run();
                 } else {
-                    if (!FirmwareDownload.downloaded(this)) d.run();
-                    else FirmwareDownload.status.phase = FirmwareDownload.Phase.DONE;
+                    // Just Safari (owner 2026-12-20, phones with 3 GB free): no download first.
+                    // fwprep reads Apple's IPSW in place and fetches only the files it keeps
+                    // (FirmwareInstall passes -remote-ipsw; tools/fwprep/remoteipsw.go).
+                    FirmwareDownload.status.phase = FirmwareDownload.Phase.DONE;
                     if (!cancelled && FirmwareDownload.status.phase == FirmwareDownload.Phase.DONE && !Kernel.hasFirmware(this)) {
                         installing = new FirmwareInstall(this);
                         if (!cancelled) installing.run();

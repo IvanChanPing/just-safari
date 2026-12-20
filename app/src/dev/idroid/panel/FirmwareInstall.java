@@ -121,6 +121,11 @@ final class FirmwareInstall {
                     "-device", device.model)
                     .directory(home)
                     .redirectError(new File(home, "fwprep.log"));
+            if (local == null) {
+                // Just Safari: read the IPSW on Apple's server in place, fetching only the kept files.
+                b.command().add("-remote-ipsw");
+                b.command().add(device.ipswUrl);
+            }
             if (fd != null) {
                 try { Os.lseek(fd.getFileDescriptor(), 0, OsConstants.SEEK_SET); }
                 catch (android.system.ErrnoException e) { throw new IOException("Select a local, seekable IPSW file", e); }

@@ -135,6 +135,7 @@ func install(args []string) error {
 	ikernel := fl.String("ikernel", "", "ikernel, which runs the firmware's newfs_apfs for the disk")
 	local := fl.Bool("local-ipsw", false, "read a seekable IPSW on stdin or a passed descriptor")
 	socket := fl.String("local-ipsw-socket", "", "private Unix socket for IPSW descriptor")
+	remote := fl.String("remote-ipsw", "", "Just Safari: read the IPSW at this URL in place (HTTP ranges) and fetch only the kept files (remoteipsw.go)")
 	keep := fl.Bool("keep", false, "keep the images afterwards")
 	device := fl.String("device", phoneDevice, "the device the firmware is for")
 	fl.Parse(args)
@@ -190,6 +191,30 @@ func install(args []string) error {
 			return openImageSource(img(name), r, size)
 		}
 	}
+	if *remote != "" {
+		if *local || *device != phoneDevice {
+			return fmt.Errorf("-remote-ipsw is for %s without -local-ipsw", phoneDevice)
+		}
+		if err := os.MkdirAll(*firmware, 0700); err != nil { // the AEA keys' cache
+			return err
+		}
+		src, err := openRemoteIPSW(*remote, fw.ipswSize)
+		if err != nil {
+			return err
+		}
+		defer src.report()
+		archive, err := parseLocalIPSW(src, fw.ipswSize, fw.members())
+		if err != nil {
+			return fmt.Errorf("remote IPSW: %w", err)
+		}
+		open = func(name string) (*image, error) {
+			r, size, err := archive.section(name)
+			if err != nil {
+				return nil, err
+			}
+			return openImageSource(img(name), r, size)
+		}
+	}
 	if err := os.RemoveAll(*root); err != nil {
 		return err
 	}
@@ -216,7 +241,11 @@ func install(args []string) error {
 	if fw.cryptexImage == "" {
 		systemCache = iosCacheDir
 	}
-	err = extract(im, "", *root, installOptions(*root, true, systemCache), progressBytes)
+	systemOpts := installOptions(*root, true, systemCache)
+	if *remote != "" {
+		systemOpts.filter = keepOnly(systemOpts.filter, remoteSystemKeep)
+	}
+	err = extract(im, "", *root, systemOpts, progressBytes)
 	im.Close()
 	if err != nil {
 		return fmt.Errorf("system volume: %w", err)
@@ -237,7 +266,11 @@ func install(args []string) error {
 			cryptexRoot = filepath.Join(*root, "System/Volumes/Preboot/Cryptexes/OS")
 			cryptexCache = macCacheDir
 		}
-		err = extract(im, "", cryptexRoot, installOptions(cryptexRoot, false, cryptexCache), progressBytes)
+		cryptexOpts := installOptions(cryptexRoot, false, cryptexCache)
+		if *remote != "" {
+			cryptexOpts.filter = keepOnly(cryptexOpts.filter, remoteCryptexKeep)
+		}
+		err = extract(im, "", cryptexRoot, cryptexOpts, progressBytes)
 		im.Close()
 		if err != nil {
 			return fmt.Errorf("OS cryptex: %w", err)
@@ -255,7 +288,7 @@ func install(args []string) error {
 				}
 			}
 		}
-		if fw.appCryptexImage != "" {
+		if fw.appCryptexImage != "" && *remote == "" { // remote: none of it is kept
 			im, err = open(fw.appCryptexImage)
 			if err != nil {
 				return err
@@ -291,24 +324,37 @@ func install(args []string) error {
 	}
 
 	step("cache")
-	if err := patchCache(cacheDir); err != nil {
+	patch := patchCache
+	if *remote != "" {
+		patch = patchMainCache
+	}
+	if err := patch(cacheDir); err != nil {
 		return fmt.Errorf("shared cache: %w", err)
 	}
 
+	// Remote: the registry, the Data volume's files and the disk all go (the last step keeps
+	// none of them), and newfs_apfs, which makes the disk, needs the subcaches; Safari is
+	// staged as prepareData would.
 	step("registry")
-	if _, err := ensureDeviceIdentity(*root); err != nil {
-		return fmt.Errorf("device identity: %w", err)
-	}
-	treePath := img(fw.deviceTree)
-	if *local {
-		treePath += ".local"
-	}
-	if err := installRegistry(*root, treePath); err != nil {
-		return fmt.Errorf("registry: %w", err)
+	if *remote == "" {
+		if _, err := ensureDeviceIdentity(*root); err != nil {
+			return fmt.Errorf("device identity: %w", err)
+		}
+		treePath := img(fw.deviceTree)
+		if *local {
+			treePath += ".local"
+		}
+		if err := installRegistry(*root, treePath); err != nil {
+			return fmt.Errorf("registry: %w", err)
+		}
 	}
 
 	step("data")
-	if *device == macDevice {
+	if *remote != "" {
+		if err := stageSafari(*root); err != nil {
+			return fmt.Errorf("data volume: %w", err)
+		}
+	} else if *device == macDevice {
 		if err := prepareMacOSData(*root); err != nil {
 			return fmt.Errorf("macOS data volume: %w", err)
 		}

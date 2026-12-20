@@ -163,3 +163,14 @@
 - 2026-12-20 OWNER ORDER: one line in tools/fwprep/install.go (before step done) deletes every installed file except MobileSafari.app, usr/lib/dyld and the main shared-cache file dyld_shared_cache_arm64e. Known: app checks root/sbin/launchd (Kernel.java:66) so it will treat iOS as not installed. Shipped via Build.
 - 2026-12-20 OWNER: also keep sbin/launchd (same line).
 - 2026-12-20 OWNER: add the logging: Kernel.sendLog posts ikernel.log tail to /imelog/just-safari-boot when iOS exits unexpectedly, fwprep.log tail to /imelog/just-safari-setup on setup failure (same sink as 62f3ad9 on claude branch). Read: grep -A400 'imelog/just-safari' /mnt/HC_Volume_105518598/agent-work/diagnostics/phone-ai/imelog.log
+- 2026-12-20 21:20 OWNER OK'd ARM64 Android via Cuttlefish on free GitHub x86 runner (no account/card). Facts read this session: aosp_cf_arm64_phone-trunk_staging-userdebug latest on aosp-main = build 10449138 (Android 13, API 33, 2023-07-06), img zip + cvd-host_package downloadable anonymously from ci.android.com/builds/submitted/<bid>/<tgt>/latest/raw/<file>; androidbuild-pa API needs a key (403); Cuttlefish non-native QEMU support since d7060937b (2021); host packages from apt us-apt.pkg.dev android-cuttlefish. qemu-user cannot run ikernel (QEMU linux-user returns EINVAL for PR_SET_SECCOMP). Workflow .github/workflows/cuttlefish-arm64.yml (push-triggered, commit 519d395), run 50679127544, watcher bg. NEXT: read boot.txt/launch.txt/screen.png.
+- 2026-12-20 21:06 VERIFIED (run 50679926510): GitHub ubuntu-24.04-arm = Hyper-V VM, kernel 7.0.0-1020-azure, 4 cores 15 GB, NO /dev/kvm, dmesg 'kvm [1]: HYP mode not available' -> no accelerated ARM64 Android there; CPU has paca/pacg/sve2. ARM-host emulator = software only, like x86.
+- 2026-12-20 OWNER: new test phone has 3 GB free -> no full download. Chose "A then B": A = setup fetches only the kept
+  files (~10 MB: Safari.app 7.4 MB/76 files, dyld 1.45 MB, launchd 0.64 MB, main cache 0.8 MB, from all-files.txt.gz of
+  run 50520448459); B = fetch-on-demand in ikernel (needed for Safari to actually run in 3 GB; unresearched).
+  A built: remoteipsw.go + install.go -remote-ipsw; Java DownloadService/FirmwareInstall/Setup/strings; CI check in build.yml.
+  VERIFIED from code: makeDisk runs firmware /sbin/newfs_apfs under ikernel (needs subcaches) -> skipped in remote mode;
+  ikernel tolerates a missing disks/disk0s1 ("a disk without an image exists but cannot be opened", kernel/bsd.cpp:144);
+  saveRestoreFiles reads subcaches -> remote uses patchMainCache. Remote compile/run UNVERIFIED until CI.
+  NEXT: CI run result (remote install step output: requests/bytes, file list) -> release -> owner taps iOS 27.2.1 + Start.
+  Then B: research on-demand fetch (ikernel SIGSEGV lazy-fill precedent memobj::on_remote_fault; no userfaultfd for apps).

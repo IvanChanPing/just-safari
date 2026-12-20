@@ -19,3 +19,15 @@
 - tools/fwprep/download_measure_test.go + idroid-safari.yml measure step: after a measure session, which pages of each
   file iOS loaded (mincore), then exactly those bytes fetched again from Apple's IPSW by HTTP range through fwprep's own
   zip/AEA/APFS readers -> out/download.txt (bytes a fetch-on-first-use download would need) and out/download-ranges.txt.
+
+## 2026-12-20 — setup without the 10.8 GB download (owner: new phone has 3 GB free)
+- fwprep `install -remote-ipsw URL` (tools/fwprep/remoteipsw.go): reads Apple's IPSW in place by HTTP Range and fetches
+  only the files the root keeps: Safari.app, usr/lib/dyld, sbin/launchd, main dyld_shared_cache_arm64e. App cryptex,
+  registry, Data-volume files and the disk (newfs_apfs needs the subcaches) are skipped: the last step deleted them anyway.
+  Code patches still applied to the main cache file; Safari staged into a bundle container as before. stderr reports
+  requests/bytes fetched.
+- App: DownloadService no longer downloads; FirmwareInstall passes -remote-ipsw device.ipswUrl; free-space check 512 MB
+  (Setup.JUST_SAFARI_STORAGE); welcome/firmware text say only Safari's files are downloaded.
+- CI build.yml: fwprep job runs the remote install against the real IPSW and checks the four kept files and Safari's staging.
+- Expected on the phone: setup finishes; iOS stops when launchd starts (its libraries are in the subcaches not kept); the
+  app uploads ikernel.log. No disk image now (was made by newfs_apfs).

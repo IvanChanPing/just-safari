@@ -34,13 +34,20 @@ final class Setup {
      * Free storage the whole installation needs, measured where the firmware goes: the
      * download, the images it holds and the files unpacked from them, at the most at once.
      */
+    /**
+     * Just Safari: setup no longer downloads the firmware; fwprep fetches only Safari.app, dyld,
+     * launchd and the main shared-cache file (about 10 MB) from Apple's IPSW in place. 512 MB
+     * leaves room for that, the staging and the app's own files on a phone with 3 GB free.
+     */
+    static final long JUST_SAFARI_STORAGE = 512L << 20;
+
     static long storageNeededWhole(Context c) {
-        return Device.current(c).storageNeeded;
+        return JUST_SAFARI_STORAGE;
     }
 
-    /** From an IPSW already on the phone: the same, less the download, which is read in place. */
+    /** From an IPSW already on the phone: the same room (the IPSW is read in place). */
     static long storageNeededLocal(Context c) {
-        return storageNeededWhole(c) - FirmwareDownload.total(c);
+        return JUST_SAFARI_STORAGE;
     }
 
     /** The processor's features ikernel needs (README): LSE atomics. */

@@ -29,6 +29,22 @@ jobs:
         run: |
           ./with-apfs.sh vet ./...
           ./with-apfs.sh test ./...
+      # Just Safari: setup reads Apple's IPSW in place and fetches only the kept files (remoteipsw.go).
+      # Runs that install against the real IPSW and checks what the root holds and what was fetched.
+      - name: Remote install from Apple's IPSW (only the kept files)
+        working-directory: tools/fwprep
+        run: |
+          ./with-apfs.sh build -o "$RUNNER_TEMP/fwprep" .
+          URL="https://updates.cdn-apple.com/2026FallFCS/c88fcdd7-5c0b-4f57-81f3-42fc081327fc/iPhone14,7_27.2.1_24B156_Restore.ipsw"
+          R="$RUNNER_TEMP/js"; mkdir -p "$R/fw"
+          "$RUNNER_TEMP/fwprep" install -firmware "$R/fw" -root "$R/root" -ikernel /bin/false -remote-ipsw "$URL" 2>&1 | tail -40
+          find "$R/root" -type f -printf '%s %P\n' | sort -k2 > "$R/files.txt"
+          echo "files: $(wc -l < "$R/files.txt")"; grep -v '/MobileSafari.app/' "$R/files.txt" || true
+          for f in usr/lib/dyld sbin/launchd private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e; do
+            test -s "$R/root/$f" || { echo "::error::missing $f"; exit 1; }
+          done
+          grep -q 'private/var/containers/Bundle/Application/.*/MobileSafari.app/MobileSafari$' "$R/files.txt" || { echo "::error::Safari not staged"; exit 1; }
+          du -sh "$R/root" "$R/fw"
   apk:
     needs: fwprep
     runs-on: ubuntu-24.04
