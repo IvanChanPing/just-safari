@@ -203,6 +203,7 @@ type entryFilter func(dir string, entries []apfs.Entry) []apfs.Entry
 type extractOptions struct {
 	filter     entryFilter
 	afterWrite func(path string) error // once per inode, before making other names
+	skipEmpty  func(rel string) bool   // optional, only after filtering out unselected files
 	// meta: the files' and folders' extended attributes and modification times too, and the
 	// guest's mode where the host's differs (disk images: hfs.go).
 	meta       bool
@@ -338,6 +339,10 @@ func (e *extractor) dir(r volumeReader, id uint64, dest, rel string, stop <-chan
 	}
 	if rel != "" {
 		if len(entries) == 0 {
+			// A retained file, link or child directory always keeps its parent.
+			if e.skipEmpty != nil && e.skipEmpty(rel) {
+				return nil
+			}
 			select {
 			case e.jobs <- fileJob{id: id, path: dest, rel: rel}:
 			case <-stop:
