@@ -52,6 +52,7 @@ final class FirmwareInstall {
         volatile long startedAt;    // System.nanoTime()
         volatile String error;
         volatile long received;
+        volatile int packing, packCount;
     }
 
     static final Status status = new Status();
@@ -84,6 +85,8 @@ final class FirmwareInstall {
 
     static String progressDetail(Context c) {
         if (status.phase == Phase.RUNNING) {
+            if (status.packing > 0)
+                return c.getString(R.string.js_packing, status.packing, status.packCount);
             if (status.received >= 0)
                 return c.getString(R.string.js_received, Setup.bytes(status.received));
             long done = status.done, total = total();
@@ -110,6 +113,7 @@ final class FirmwareInstall {
         final long[] WEIGHTS = weights = device.installWeights;
         status.step = -1;
         status.done = 0;
+        status.packing = status.packCount = 0;
         status.received = selective ? 0 : -1;
         status.startedAt = System.nanoTime();
         status.error = null;
@@ -127,7 +131,15 @@ final class FirmwareInstall {
                     "-device", device.model)
                     .directory(home)
                     .redirectError(new File(home, "fwprep.log"));
-            if (selective) b.command().add("-safari");
+            // Use the signed helper only for a new selective installation.
+            // A missing packer fails setup before any firmware request.
+            if (selective) {
+                File helper = new File(libs, "libsafaripack.so");
+                if (!helper.canExecute()) throw new IOException("Safari storage helper unavailable");
+                b.command().add("-safari");
+                b.command().add("-safari-pack");
+                b.command().add(helper.getAbsolutePath());
+            }
             if (fd != null) {
                 try { Os.lseek(fd.getFileDescriptor(), 0, OsConstants.SEEK_SET); }
                 catch (android.system.ErrnoException e) { throw new IOException("Select a local, seekable IPSW file", e); }
@@ -143,7 +155,10 @@ final class FirmwareInstall {
             try (BufferedReader r = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
                 for (String line; (line = r.readLine()) != null; ) {
                     String[] w = line.split(" ", 3);
-                    if (selective && w[0].equals("transfer") && w.length == 2) {
+                    if (selective && w[0].equals("packing") && w.length == 3) {
+                        status.packCount = Integer.parseInt(w[2]);
+                        status.packing = Integer.parseInt(w[1]);
+                    } else if (selective && w[0].equals("transfer") && w.length == 2) {
                         status.received = Math.max(status.received, Long.parseLong(w[1]));
                     } else if (w[0].equals("step") && w.length > 1) {
                         if (status.step >= 0) base += WEIGHTS[status.step];
