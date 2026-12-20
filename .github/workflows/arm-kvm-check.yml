@@ -1,0 +1,19 @@
+# One-minute check: does GitHub's hosted ARM64 runner expose hardware virtualization (/dev/kvm)?
+# With KVM an ARM64 Android runs near full speed there; without it, it is software-emulated.
+name: arm-kvm-check
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/arm-kvm-check.yml']
+jobs:
+  check:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - run: |
+          uname -a; nproc; free -g
+          ls -l /dev/kvm || echo "NO /dev/kvm"
+          lsmod | grep -i kvm || echo "no kvm module loaded"
+          sudo modprobe kvm 2>&1 || true; ls -l /dev/kvm 2>&1 || true
+          grep -m1 -i features /proc/cpuinfo
+          sudo dmesg | grep -i -E 'kvm|hyp|virt' | head -20 || true
+          systemd-detect-virt || true
