@@ -23,7 +23,7 @@ import java.io.InputStreamReader;
  * program named as a library like ikernel) decrypts the two images as it reads them,
  * unpacks them, prepares the shared cache, writes the IOKit registry and makes the Data
  * volume, in files/root.new; that becomes files/root when it is all there. An install
- * that stops part way starts over. Run by DownloadService after the download.
+ * from the box keeps root.box for the next attempt. Run by DownloadService after the download.
  */
 final class FirmwareInstall {
     private static final String TAG = "iDroid";
@@ -52,6 +52,7 @@ final class FirmwareInstall {
         volatile long startedAt;    // System.nanoTime()
         volatile String error;
         volatile long received;
+        volatile long streamSize;
         volatile int packing, packCount;
     }
 
@@ -60,17 +61,25 @@ final class FirmwareInstall {
     private final Context context;
     private final Uri local;
     private final boolean selective;
+    private final String boxCode;
     private volatile Process process;
     private volatile boolean stopped;
 
     FirmwareInstall(Context c) {
-        this(c, null, false);
+        this(c, null, false, null);
     }
 
-    FirmwareInstall(Context c, Uri local, boolean selective) {
+    FirmwareInstall(Context c, Uri local, boolean selective, String boxCode) {
+        this.boxCode = boxCode;
         this.selective = selective;
         context = c.getApplicationContext();
         this.local = local;
+    }
+
+    // Only the stream uses this directory. The ordinary extraction and cleanup
+    // paths own root.new and must never discard completed stream chunks.
+    static File boxDir(Context c) {
+        return new File(Kernel.home(c), "root.box");
     }
 
     static File staging(Context c) {
@@ -85,6 +94,8 @@ final class FirmwareInstall {
 
     static String progressDetail(Context c) {
         if (status.phase == Phase.RUNNING) {
+            if (status.streamSize > 0)
+                return c.getString(R.string.js_saved, Setup.bytes(status.received), Setup.bytes(status.streamSize));
             if (status.packing > 0)
                 return c.getString(R.string.js_packing, status.packing, status.packCount);
             if (status.received >= 0)
@@ -114,11 +125,12 @@ final class FirmwareInstall {
         status.step = -1;
         status.done = 0;
         status.packing = status.packCount = 0;
+        status.streamSize = 0;
         status.received = selective ? 0 : -1;
         status.startedAt = System.nanoTime();
         status.error = null;
         status.phase = Phase.RUNNING;
-        File home = Kernel.home(context), root = new File(home, "root"), staging = staging(context);
+        File home = Kernel.home(context), root = new File(home, "root"), staging = boxCode == null ? staging(context) : boxDir(context);
         String libs = context.getApplicationInfo().nativeLibraryDir;
         String lastError = null;
         File socketPath = local == null ? null : new File(home, "ipsw-" + UUID.randomUUID().toString().substring(0, 12) + ".sock");
@@ -133,7 +145,9 @@ final class FirmwareInstall {
                     .redirectError(new File(home, "fwprep.log"));
             // Use the signed helper only for a new selective installation.
             // A missing packer fails setup before any firmware request.
-            if (selective) {
+            if (boxCode != null) {
+                b.command().add("-box");
+            } else if (selective) {
                 File helper = new File(libs, "libsafaripack.so");
                 if (!helper.canExecute()) throw new IOException("Safari storage helper unavailable");
                 b.command().add("-safari");
@@ -149,13 +163,22 @@ final class FirmwareInstall {
             }
             process = b.start();
             if (stopped) process.destroyForcibly();
+            if (boxCode != null && !stopped) {
+                try (java.io.OutputStream pipe = process.getOutputStream()) {
+                    pipe.write(boxCode.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                }
+            }
             if (fd != null && !stopped) sendFirmwareFd(socketPath, fd);
             long base = 0;
             boolean finished = false;
             try (BufferedReader r = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
                 for (String line; (line = r.readLine()) != null; ) {
                     String[] w = line.split(" ", 3);
-                    if (selective && w[0].equals("packing") && w.length == 3) {
+                    if (boxCode != null && w[0].equals("stream") && w.length == 3) {
+                        status.received = Long.parseLong(w[1]);
+                        status.streamSize = Long.parseLong(w[2]);
+                        status.done = (long) ((double) status.received / status.streamSize * (total() - WEIGHTS[3] - WEIGHTS[4]));
+                    } else if (selective && w[0].equals("packing") && w.length == 3) {
                         status.packCount = Integer.parseInt(w[2]);
                         status.packing = Integer.parseInt(w[1]);
                     } else if (selective && w[0].equals("transfer") && w.length == 2) {
@@ -164,6 +187,11 @@ final class FirmwareInstall {
                         // Packing is part of extraction. Restore ordinary step
                         // labels for cache publication, registry and formatting.
                         status.packing = 0;
+                        if (boxCode != null && w[1].equals("registry")) {
+                            base = status.done;
+                            status.streamSize = 0;
+                            status.received = -1;
+                        }
                         if (status.step >= 0) base += WEIGHTS[status.step];
                         status.step = indexOf(w[1]);
                         if (w[1].equals("done")) finished = true;
@@ -185,11 +213,13 @@ final class FirmwareInstall {
                 return false;
             }
             if (exit != 0 || !finished) throw new IOException(lastError != null ? lastError : "fwprep exited with " + exit);
+            if (boxCode != null && Kernel.hasFirmware(context)) throw new IOException("Safari already installed");
             AndroidFolder.stop(device);
             GuestFiles.cancelAppCryptexBackfill(root);
             if (root.exists() && !deleteTree(root)) throw new IOException("cannot remove the old " + root);
             if (!staging.renameTo(root)) throw new IOException("cannot rename " + staging);
             if (selective) releaseSafariDownload(home);
+            if (boxCode != null) context.getSharedPreferences("stream", 0).edit().clear().apply();
             status.done = total();
             status.phase = Phase.DONE;
             Log.i(TAG, "firmware installed");
@@ -212,7 +242,7 @@ final class FirmwareInstall {
                 new File(FirmwareDownload.dir(context), device.deviceTree() + ".local").delete();
             // fwprep starts again from an empty staging, so what it unpacked is of no use once it
             // fails: free it, or the guide's storage check counts it against the retry.
-            if (status.phase != Phase.DONE) deleteTree(staging);
+            if (boxCode == null && status.phase != Phase.DONE) deleteTree(staging);
         }
     }
 
