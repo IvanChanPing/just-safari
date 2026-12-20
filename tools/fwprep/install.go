@@ -251,6 +251,13 @@ func install(args []string) error {
 					return e.Type == uint16(types.DT_REG) && !safariKeep(filepath.Join(dir, e.Name), observed)
 				})
 			}
+			// A selective install stages only the browser. Preserve system services
+			// under Applications and keep the local installer policy separate.
+			if observed != nil && dir == "private/var/staged_system_apps" {
+				return slices.DeleteFunc(entries, func(e apfs.Entry) bool {
+					return strings.HasSuffix(e.Name, ".app") && e.Name != "MobileSafari.app"
+				})
+			}
 			if dir != "private/var/staged_system_apps" {
 				return entries
 			}
