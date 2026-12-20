@@ -1695,6 +1695,15 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
     // Preserve host errno if a synchronous fault happens inside a kernel syscall helper.
     const int saved_errno = errno;
     const uint64_t faddr = reinterpret_cast<uint64_t>(si->si_addr);
+#ifdef SAFARI_PAGER
+    // Resume only after the parent has verified a complete frame. Other
+    // faults still reach normal dispatch. The pager run counts successful fills.
+    auto& records = uc->uc_mcontext.__reserved;
+    if (si->si_code == SEGV_ACCERR && loader::linkedit_fault(faddr, records, sizeof records)) {
+      errno = saved_errno;
+      return;
+    }
+#endif
     // A write into memory that is being made shareable: it waited, and goes again.
     // Lazily realize a cross-task mach_vm_map / mach_vm_remap published into this task.
     // A write into a write-protected CoW snapshot range: restore writability and retry.
