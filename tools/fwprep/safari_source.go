@@ -153,16 +153,44 @@ func safariPathID(name string) [16]byte {
 // read-only filter invoked during fresh selective phone extraction.
 var safariExtensionKeep = justSafariKeep()
 
+// Leave the previous selection unchanged for optional browser actions outside
+// the already filtered ExtensionKit tree. Five navigation checks cannot cover
+// the file picker, authentication, photos or sharing.
+func safariOptionalProvider(path string) bool {
+	if strings.HasPrefix(path, "System/Library/ExtensionKit/Extensions/") {
+		return false
+	}
+	for _, feature := range []string{
+		"Auth", "Credential", "credential", "Photo", "Camera", "FileProvider", "Share",
+		"QuickLook", "Safari", "WebKit", "Password", "Document", "AutoFill", "Passkey",
+	} {
+		if strings.Contains(path, feature) {
+			return true
+		}
+	}
+	return false
+}
+
 // Keep the directory and symlink topology, complete staged applications, boot
 // tools, registration metadata and the observed files. The OS cache still uses
 // the normal whole-file rewriter. This experiment makes no missing-file fallback.
 func safariKeep(path string, observed map[[16]byte]bool) bool {
-	// On 24B156, run 50652423143 matched 322 disabled, never launched
-	// ExtensionKit executables. Limit this to direct, same-name binaries.
-	// Other plug-ins can still launch even after launchd registration is cut.
-	if rel, ok := strings.CutPrefix(path, "System/Library/ExtensionKit/Extensions/"); ok {
-		bundle, name, found := strings.Cut(rel, "/")
-		if found && bundle == name+".appex" && !justSafariHit(safariExtensionKeep, bundle, name) {
+	// Fresh 24B156 extraction only. Skip disabled same-name binaries, leaving
+	// metadata, staged MobileSafari and the OS cryptex intact.
+	// Recheck launch records and the five sites against ARM64 run 50654466495.
+	if (strings.HasPrefix(path, "System/Library/") || strings.HasPrefix(path, "Applications/")) &&
+		strings.Contains(path, ".appex/") {
+		bundle, name := filepath.Base(filepath.Dir(path)), filepath.Base(path)
+		if bundle == name+".appex" && !justSafariHit(safariExtensionKeep, bundle, name) && !safariOptionalProvider(path) {
+			// These ran outside the pruned launch table in the two process
+			// traces. Retain them without registering additional launch jobs.
+			switch name {
+			case "GAXAppWidgetExtension", "MusicRecognitionControls", "SleepWidgetExtension",
+				"InCallActivitiesExtension", "BarcodeScannerWidgetExtension", "GCWidgets",
+				"BatteriesWidgetExtension", "BatteriesAvocadoWidgetExtension", "AdaptiveMusicWidget",
+				"AdaptiveMusicControl", "HearingWidgetExtension", "PeopleWidget_iOSExtension":
+				return true
+			}
 			return false
 		}
 	}
