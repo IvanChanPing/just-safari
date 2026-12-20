@@ -182,16 +182,26 @@ func keepOnly(next entryFilter, keep []string) entryFilter {
 // in that file. The idroid-* restore files patchCache also writes need the subcaches, and
 // install's last step deletes them anyway.
 func patchMainCache(dir string) error {
+	// Every cache file the install kept (the main one, and the subcaches -remote-extra added),
+	// patched as patchCache patches them.
 	selectCodePatches(dir)
-	p := filepath.Join(dir, "dyld_shared_cache_arm64e")
-	if err := mapFile(p, func(b []byte) error {
-		if !strings.HasPrefix(string(b[:7]), "dyld_v1") {
-			return nil
-		}
-		_, err := applyCodePatches(b)
+	all, err := filepath.Glob(filepath.Join(dir, "dyld_shared_cache_arm64e*"))
+	if err != nil {
 		return err
-	}); err != nil {
-		return fmt.Errorf("%s: %w", filepath.Base(p), err)
+	}
+	for _, p := range all {
+		if !cacheFileName.MatchString(filepath.Base(p)) {
+			continue
+		}
+		if err := mapFile(p, func(b []byte) error {
+			if !strings.HasPrefix(string(b[:7]), "dyld_v1") {
+				return nil
+			}
+			_, err := applyCodePatches(b)
+			return err
+		}); err != nil {
+			return fmt.Errorf("%s: %w", filepath.Base(p), err)
+		}
 	}
 	return nil
 }

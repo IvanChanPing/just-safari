@@ -1,26 +1,35 @@
-# minimal-boot — the owner's build-by-build loop (2026-12-20) run on GitHub instead of the phone: the same remote
-# install the app does (fwprep install -remote-ipsw: only the kept files, fetched from Apple's IPSW), then iOS booted
-# with iDroid's ikernel (its arm64 Linux image), and the first error printed. `extra` adds paths to keep (System volume
-# paths, or cryptex:<path in the OS cryptex>), so each round adds only what the last boot's error named.
-# ikernel here is the image's Linux build, not the APK's Android one; the root it boots is made by this repo's fwprep.
+# minimal-boot — the owner's build-by-build loop (2026-12-20), run on GitHub instead of the phone. Each round: the
+# same remote install the app does (fwprep install -remote-ipsw: only the kept files, fetched from Apple's IPSW), then
+# iOS booted with iDroid's ikernel (its arm64 Linux image), then the first error read:
+#   - a fault inside the shared cache's address range -> the subcache that holds that address is added
+#     (dyld_cache_header.subCacheArrayOffset/Count, dyld_subcache_entry: apple-oss-distributions/dyld
+#     include/mach-o/dyld_cache_format.h);
+#   - "No such file or directory" / "Library not loaded" with a path -> that path is added;
+# and the next round starts. It stops when SpringBoard runs, when an error repeats, or when it can't read one.
+# The keep list it ends with is what the app's next build ships. ikernel here is the image's Linux build, not the
+# APK's Android one; the root is made by this repo's fwprep.
 name: minimal-boot
 on:
   workflow_dispatch:
     inputs:
       extra:
-        description: "more paths to keep, comma separated (System volume paths, or cryptex:<path>)"
+        description: "paths to keep from the start, comma separated (System volume paths, or cryptex:<path>)"
         default: ""
+      rounds:
+        description: "most install+boot rounds"
+        default: "25"
       boot_minutes:
-        description: "longest wait for iOS before reading the log"
-        default: "10"
+        description: "longest wait for iOS in one round"
+        default: "6"
 jobs:
   boot:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    timeout-minutes: 300
     env:
       D: ${{ github.workspace }}/work
       IMG: ghcr.io/tiann/idroid:latest
       IPSW_URL: https://updates.cdn-apple.com/2026FallFCS/c88fcdd7-5c0b-4f57-81f3-42fc081327fc/iPhone14,7_27.2.1_24B156_Restore.ipsw
+      CACHE: private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -32,31 +41,75 @@ jobs:
           (cd tools/fwprep && ./with-apfs.sh build -o "$RUNNER_TEMP/fwprep" .)
           docker pull --platform linux/arm64 "$IMG" | tail -1
           mkdir -p out "$D/firmware"
-      - name: Remote install (what the app does)
+      - name: Rounds (install, boot, read the error, add what it names)
         run: |
-          set -o pipefail
-          sudo "$RUNNER_TEMP/fwprep" install -firmware "$D/firmware" -root "$D/root" -ikernel /bin/false \
-            -remote-ipsw "$IPSW_URL" -remote-extra "${{ inputs.extra }}" 2>&1 | grep -v '^progress ' | tee out/install.log
-          sudo find "$D/root" \( -type f -o -type l \) -printf '%y %s %P\n' | sort -k3 > out/root-files.txt
-          echo "root: $(wc -l < out/root-files.txt) files/links, $(sudo du -sh "$D/root" | cut -f1)" | tee -a out/install.log
-      - name: Boot (ikernel /sbin/launchd)
-        run: |
-          docker run -d --name idroid --platform linux/arm64 --security-opt seccomp=unconfined -v "$D:/data" \
-            --entrypoint ikernel "$IMG" --root /data/root --panel-port 27042 --refresh 60 /sbin/launchd
-          end=$(( $(date +%s) + ${{ inputs.boot_minutes }} * 60 ))
-          while [ "$(date +%s)" -lt "$end" ]; do
-            [ "$(docker inspect -f '{{.State.Running}}' idroid)" = true ] || break
-            docker exec idroid sh -c 'grep -qx SpringBoard /proc/[0-9]*/comm' 2>/dev/null && { echo "SpringBoard is running"; break; }
-            sleep 5
+          cat > "$RUNNER_TEMP/next.py" <<'PY'
+          # next.py LOG ROOT EXTRA -> prints the new extra list, or "STOP <reason>"
+          import re, struct, sys, os
+          log, root, extra = open(sys.argv[1], errors="replace").read(), sys.argv[2], sys.argv[3]
+          have = [e for e in extra.split(",") if e]
+          cache = os.path.join(root, os.environ["CACHE"])
+          def add(item, why):
+              if item in have:
+                  print("STOP repeat: " + why + " -> " + item); sys.exit()
+              have.append(item); print(",".join(have)); print("ADDED " + item + "  (" + why + ")", file=sys.stderr); sys.exit()
+          m = re.search(r"addr (0x[0-9a-f]+)", log)
+          if m:
+              addr = int(m.group(1), 16)
+              h = open(os.path.join(cache, "dyld_shared_cache_arm64e"), "rb").read(0x200)
+              start = struct.unpack_from("<Q", h, 0xE0)[0]
+              off, cnt = struct.unpack_from("<II", h, 0x188)
+              f = open(os.path.join(cache, "dyld_shared_cache_arm64e"), "rb"); f.seek(off); raw = f.read(cnt * 56)
+              subs = [(struct.unpack_from("<Q", raw, i * 56 + 16)[0], raw[i*56+24:i*56+56].split(b"\0")[0].decode()) for i in range(cnt)]
+              subs.sort()
+              rel = addr - start
+              hit = None
+              for vm, suf in subs:
+                  if vm <= rel: hit = suf
+              if rel >= 0 and hit is not None:
+                  add("cryptex:System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e" + hit, "fault at " + hex(addr))
+          for pat in [r"Library not loaded: '?(/[^'\s]+)", r"(/[\w.+@-][^\s:'\"]*): No such file or directory", r"tried: '(/[^']+)' \(no such file"]:
+              m = re.search(pat, log)
+              if m:
+                  p = m.group(1)
+                  p = p.split("/files/root/", 1)[-1] if "/files/root/" in p else p.split("/data/root/", 1)[-1] if "/data/root/" in p else p.lstrip("/")
+                  if p.startswith("private/preboot/Cryptexes/OS/"):
+                      add("cryptex:" + p[len("private/preboot/Cryptexes/OS/"):], "missing file")
+                  if p.startswith("System/Cryptexes/OS/"):
+                      add("cryptex:" + p[len("System/Cryptexes/OS/"):], "missing file")
+                  add(p, "missing file")
+          print("STOP no error I can read")
+          PY
+          extra="${{ inputs.extra }}"
+          for r in $(seq 1 ${{ inputs.rounds }}); do
+            echo "======== round $r  extra=[$extra]" | tee -a out/rounds.txt
+            sudo rm -rf "$D/root"
+            sudo "$RUNNER_TEMP/fwprep" install -firmware "$D/firmware" -root "$D/root" -ikernel /bin/false \
+              -remote-ipsw "$IPSW_URL" -remote-extra "$extra" > "out/install-$r.log" 2>&1 || { tail -20 "out/install-$r.log"; echo "install failed" | tee -a out/rounds.txt; break; }
+            grep -E 'fetched|also keeping' "out/install-$r.log" | tee -a out/rounds.txt
+            echo "root size: $(sudo du -sh "$D/root" | cut -f1)" | tee -a out/rounds.txt
+            docker rm -f idroid >/dev/null 2>&1 || true
+            docker run -d --name idroid --platform linux/arm64 --security-opt seccomp=unconfined -v "$D:/data" \
+              --entrypoint ikernel "$IMG" --root /data/root --panel-port 27042 --refresh 60 /sbin/launchd > /dev/null
+            end=$(( $(date +%s) + ${{ inputs.boot_minutes }} * 60 )); sb=0
+            while [ "$(date +%s)" -lt "$end" ]; do
+              [ "$(docker inspect -f '{{.State.Running}}' idroid)" = true ] || break
+              docker exec idroid sh -c 'grep -qx SpringBoard /proc/[0-9]*/comm' 2>/dev/null && { sb=1; break; }
+              sleep 5
+            done
+            docker exec idroid sh -c 'for p in /proc/[0-9]*; do c=$(cat $p/comm 2>/dev/null) && echo "$c"; done' 2>/dev/null | sort | uniq -c | sort -rn > "out/ps-$r.txt" || true
+            docker logs idroid > "out/ikernel-$r.log" 2>&1 || true
+            docker stop -t 10 idroid >/dev/null 2>&1 || true
+            echo "processes: $(wc -l < "out/ps-$r.txt") kinds; exit=$(docker inspect -f '{{.State.ExitCode}}' idroid)" | tee -a out/rounds.txt
+            grep -n -iE 'fatal|host fault|no such file|not loaded|abort' "out/ikernel-$r.log" | head -8 | tee -a out/rounds.txt
+            if [ $sb = 1 ]; then echo "SpringBoard is running after round $r" | tee -a out/rounds.txt; break; fi
+            next=$(sudo env CACHE="$CACHE" python3 "$RUNNER_TEMP/next.py" "out/ikernel-$r.log" "$D/root" "$extra" 2>>out/rounds.txt)
+            tail -1 out/rounds.txt
+            case "$next" in STOP*) echo "$next" | tee -a out/rounds.txt; tail -40 "out/ikernel-$r.log"; break;; esac
+            extra="$next"
           done
-          echo "running=$(docker inspect -f '{{.State.Running}}' idroid) exit=$(docker inspect -f '{{.State.ExitCode}}' idroid)" | tee out/result.txt
-          docker exec idroid sh -c 'for p in /proc/[0-9]*; do c=$(cat $p/comm 2>/dev/null) && echo "${p#/proc/} $c"; done' > out/ps.txt 2>/dev/null || true
-          docker logs idroid > out/ikernel.log 2>&1 || true
-          docker stop -t 10 idroid >/dev/null 2>&1 || true
-          echo "---- processes"; cat out/ps.txt | head -60
-          echo "---- ikernel log (fatal / errors / last lines)"
-          grep -n -iE 'fatal|not found|no such file|image not found|library not loaded|abort|crash' out/ikernel.log | head -40
-          tail -60 out/ikernel.log
+          echo "FINAL extra=[$extra]" | tee -a out/rounds.txt
+          echo "$extra" > out/final-extra.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
