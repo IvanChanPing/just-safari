@@ -134,7 +134,9 @@ public final class SetupActivity extends Activity {
         if (saved != null) step = Step.valueOf(saved.getString("step", Step.WELCOME.name()));
         else if (DownloadService.cleaning())
             step = getIntent().getBooleanExtra(FIRMWARE_STEP, false) ? Step.FIRMWARE : Step.DEVICE;
-        else if (DownloadService.running() || getIntent().getBooleanExtra(FIRMWARE_STEP, false)) step = Step.FIRMWARE;
+        else if (DownloadService.running() || getIntent().getBooleanExtra(FIRMWARE_STEP, false)
+                || (opened == Device.PHONE && !Kernel.hasFirmware(this) && FirmwareInstall.boxDir(this).isDirectory()))
+            step = Step.FIRMWARE;
         else if (Kernel.hasFirmware(this) && Setup.phantom(this) == Setup.Phantom.ON) step = Step.BACKGROUND;
         else if (bootRefused()) step = Step.GPU;
         else if (Setup.needsMacGuide(this)) step = Step.FIRST_BOOT;
@@ -388,13 +390,13 @@ public final class SetupActivity extends Activity {
         boolean storage = Setup.storageOk(this), storageLocal = Setup.storageOkLocal(this);
         if (!FirmwareDownload.withinSetupBudget(Device.current(this))) storage = storageLocal;
         boolean safari = Device.current(this) == Device.PHONE && !FirmwareDownload.downloaded(this);
-        if (safari) storage = storageLocal = Kernel.hasFirmware(this) || Setup.freeStorage(this) >= SAFARI_SPACE;
+        if (safari) storage = storageLocal = Kernel.hasFirmware(this) || Setup.freeStorage(this) >= streamSpace();
         ok &= storageLocal;
         String free = Setup.bytes(Setup.freeStorage(this));
         item(R.string.device_storage, Kernel.hasFirmware(this) ? getString(R.string.device_storage_installed, free)
                 : storage ? getString(R.string.device_storage_ok, free)
                 : storageLocal ? getString(R.string.device_storage_local, free, Setup.bytes(Setup.storageNeeded(this)))
-                : getString(R.string.device_storage_low, free, Setup.bytes(safari ? SAFARI_SPACE : Setup.storageNeededLocal(this))),
+                : getString(R.string.device_storage_low, free, Setup.bytes(safari ? streamSpace() : Setup.storageNeededLocal(this))),
                 storage ? GREEN : storageLocal ? AMBER : RED);
         offerCleanup();
 
@@ -414,6 +416,41 @@ public final class SetupActivity extends Activity {
     // The compact installer retains retry ranges and only the active
     // preparation group. ARM64 CI measures every archive before truncation.
     private static final long SAFARI_SPACE = 9_000_000_000L;
+    private static final long STREAM_SPACE = 5_000_000_000L;
+
+    // A resumed stream already occupies part of its allowance. Let the worker
+    // check writes directly instead of requiring a second full copy to fit.
+    private long streamSpace() {
+        return FirmwareInstall.boxDir(this).isDirectory() ? 0 : STREAM_SPACE;
+    }
+
+    // The first button on the firmware page becomes Resume after interruption.
+    // Reopening the page alone never starts a transfer.
+    private void confirmStream() {
+        android.content.SharedPreferences prefs = getSharedPreferences("stream", MODE_PRIVATE);
+        android.widget.EditText field = new android.widget.EditText(this);
+        field.setSingleLine();
+        field.setHint(R.string.js_code);
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        field.setText(prefs.getString("code", ""));
+        new android.app.AlertDialog.Builder(this).setTitle(R.string.js_stream)
+                .setMessage(R.string.js_stream_confirm).setView(field)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.js_download, (dialog, which) -> {
+                    String code = field.getText().toString().trim();
+                    if (!code.matches("[A-Za-z0-9_-]{22}")) {
+                        android.widget.Toast.makeText(this, R.string.js_code, android.widget.Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    if (DownloadService.running() || Device.current(this) != Device.PHONE
+                            || Kernel.hasFirmware(this) || Setup.freeStorage(this) < streamSpace()) {
+                        render();
+                        return;
+                    }
+                    prefs.edit().putString("code", code).apply();
+                    DownloadService.startSafari(this, code);
+                }).show();
+    }
 
     /** The device's memory as sold: what Android reports, rounded up to the nearest size sold. */
     private int soldMemory() {
@@ -779,6 +816,11 @@ public final class SetupActivity extends Activity {
         }
         if (!DownloadService.running() && FirmwareInstall.status.phase == FirmwareInstall.Phase.FAILED)
             text(body, FirmwareInstall.status.error, 15, RED);
+        if (safari && !DownloadService.running() && Setup.freeStorage(this) >= streamSpace()) {
+            boolean resume = FirmwareInstall.boxDir(this).isDirectory();
+            button(body, getString(resume ? R.string.js_resume : R.string.js_stream), v -> confirmStream());
+            if (resume) return;
+        }
         if (safari && !DownloadService.running() && Setup.freeStorage(this) >= SAFARI_SPACE) {
             button(body, getString(R.string.js_start), v -> Dialogs.builder(this)
                     .setTitle(R.string.js_start)
@@ -831,9 +873,9 @@ public final class SetupActivity extends Activity {
                 text(body, getString(R.string.js_partial_firmware), 15, AMBER);
                 button(body, getString(R.string.firmware_cancel), v -> cancelDownload());
             }
-            if (safari ? Setup.freeStorage(this) < SAFARI_SPACE : !Setup.storageOkLocal(this)) {
+            if (safari ? Setup.freeStorage(this) < streamSpace() : !Setup.storageOkLocal(this)) {
                 text(body, getString(R.string.device_storage_low, Setup.bytes(Setup.freeStorage(this)),
-                        Setup.bytes(safari ? SAFARI_SPACE : Setup.storageNeededLocal(this))), 15, RED);
+                        Setup.bytes(safari ? streamSpace() : Setup.storageNeededLocal(this))), 15, RED);
                 button(body, getString(R.string.retry), v -> render());
             }
             return;
@@ -913,7 +955,11 @@ public final class SetupActivity extends Activity {
             int permille = on ? (int) (i.done * 1000 / FirmwareInstall.total()) : 0;
             progress.setProgress(permille);
             // Compression follows extraction and has its own file counter.
-            if (on && i.packing > 0) {
+            if (on && i.streamSize > 0) {
+                int saved = (int) (i.received * 1000 / Math.max(1L, i.streamSize));
+                progress.setProgress(saved);
+                progressText.setText(getString(R.string.js_stream_progress, saved / 10));
+            } else if (on && i.packing > 0) {
                 progress.setProgress((i.packing - 1) * 1000 / Math.max(1, i.packCount));
                 progressText.setText(R.string.js_compress);
             } else {
