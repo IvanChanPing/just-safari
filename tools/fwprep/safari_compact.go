@@ -116,7 +116,8 @@ func retainSafariHeader(path string) error {
 // from truncated files or apply a different patch version to those headers.
 func safariOverlayStamp(dir string) ([]byte, error) {
 	h := sha256.New()
-	fmt.Fprintln(h, packedMarker, phoneCachePatchVersion, softPacgaVersion)
+	// Preserve the stamp bytes including the versions' own line endings.
+	fmt.Fprintf(h, "%s %s %s\n", packedMarker, phoneCachePatchVersion, softPacgaVersion)
 	for _, name := range []string{cacheMain, cpuFile, cpuAppsFile, alwaysFile} {
 		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
