@@ -137,7 +137,7 @@ jobs:
             sudo cmp "$stage/original/$name" "$cache/$name"
           done < "$stage/files"
           echo '82 cache files restored and compared' | tee -a out/seekable.txt
-      - name: Boot with only the linkedit header and a seekable archive
+      - name: Prepare full mappings before packing the final read-only LINKEDIT region
         if: inputs.app == 'measure' && inputs.tag == 'pager'
         run: |
           set -euo pipefail
@@ -152,11 +152,47 @@ jobs:
           src="$D/root/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e.81.dyldlinkedit"
           stage="$RUNNER_TEMP/linkedit"
           mkdir -m 700 "$stage"
+          # Run the real versioned patch refresh on intact files. The normal
+          # boot repeats job and must find the resulting stamp current.
+          docker run --rm -v "$D:/data" -v "$PWD/guest/fwprep:/usr/local/bin/fwprep:ro" \
+            --entrypoint /usr/local/bin/fwprep "$IMG" job -root /data/root
+          sudo test -s "$D/root/System/Library/Caches/idroid/cache-patches.version"
+          sudo python3 - "$src" "$stage/header" <<'PY' | tee out/mappings.txt
+          import pathlib, re, struct, sys
+          target, prefix = map(pathlib.Path, sys.argv[1:])
+          files = sorted(p for p in target.parent.iterdir()
+                         if re.fullmatch(r'dyld_shared_cache_arm64e(\.[0-9]+(\.dyld[a-z]+)?)?', p.name))
+          if len(files) != 82 or target not in files:
+              raise ValueError("unexpected cache inventory")
+          for p in files:
+              size = p.stat().st_size
+              with p.open('rb') as f:
+                  header = f.read(512)
+                  table, count = struct.unpack_from('<II', header, 16)
+                  if not header.startswith(b'dyld_v1') or not count or table + count * 32 > size:
+                      raise ValueError(p.name)
+                  f.seek(table)
+                  end = 0
+                  for index in range(count):
+                      addr, length, offset, maximum, initial = struct.unpack('<QQQII', f.read(32))
+                      print(p.name, index, addr, length, offset, maximum, initial)
+                      if offset < end or offset + length > size:
+                          raise ValueError("invalid mapping extent")
+                      end = offset + length
+                  if p == target:
+                      if offset < table + count * 32 or initial != 1 or maximum & 2 or not length:
+                          raise ValueError("expected final read-only region")
+                      f.seek(0)
+                      with prefix.open('xb') as out:
+                          out.write(f.read(offset))
+                      if prefix.stat().st_size != offset:
+                          raise ValueError("short prefix")
+          PY
           sudo ln "$src" "$stage/original"
           sudo test ! -e "$src.map"
           sudo native/safari-pack "$src" "$src.map" "$stage/restored"
           sudo cmp "$stage/original" "$stage/restored"
-          sudo dd if="$src" of="$stage/header" bs=262144 count=1 status=none
+          sudo cmp -n "$(sudo stat -c %s "$stage/header")" "$stage/header" "$stage/original"
           sudo mv "$stage/header" "$src"
           sudo du -B1 "$stage/original" "$src" "$src.map" | tee out/pager.txt
           sudo du -sx -B1 "$D" >> out/pager.txt
@@ -379,9 +415,9 @@ jobs:
           set -euo pipefail
           sudo du -sx -B1 "$D" >> out/pager.txt
           grep 'safari-pager mapped' out/docker.log | tee -a out/pager.txt
-          if grep 'safari-pager error' out/docker.log; then exit 1; fi
-          awk -F'bytes=' '/safari-pager ready/ {bytes += $2; n++}
-            END {print n, bytes; exit !(n > 0 && bytes < 697335808)}' out/docker.log | tee -a out/pager.txt
+          if grep -E 'safari-pager error|cache mapping .*out of range|ikernel: fatal:' out/docker.log; then exit 1; fi
+          awk -F'frame=| bytes=' '/safari-pager ready/ {bytes += $3; n++; if (seen[$2]++) duplicates++}
+            END {print n, bytes, duplicates+0; exit !(n > 0 && bytes > 0 && bytes < 697335808 && !duplicates)}' out/docker.log | tee -a out/pager.txt
           grep -q '"complete"' out/checks.jsonl
       - name: Account for allocated blocks after shutdown
         if: always() && inputs.app == 'measure' && inputs.tag == 'allocation' && hashFiles('out/pre.bytes') != ''
