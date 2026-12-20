@@ -201,8 +201,13 @@ final class FirmwareInstall {
     // Keep retry data through cancellation, failed installs and uncertain publication.
     private void releaseSafariDownload(File home) {
         try {
-            FileDescriptor dir = Os.open(home.getPath(), OsConstants.O_RDONLY | OsConstants.O_DIRECTORY, 0);
+            FileDescriptor dir = Os.open(home.getPath(), OsConstants.O_RDONLY | OsConstants.O_NOFOLLOW
+                    | OsConstants.O_NONBLOCK | OsConstants.O_CLOEXEC, 0);
             try {
+                if (!OsConstants.S_ISDIR(Os.fstat(dir).st_mode)) {
+                    Log.w(TAG, "Keeping Safari download because the install parent is not a directory");
+                    return;
+                }
                 Os.fsync(dir);
             } finally {
                 Os.close(dir);
