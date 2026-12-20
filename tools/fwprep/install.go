@@ -137,17 +137,29 @@ func install(args []string) error {
 	local := fl.Bool("local-ipsw", false, "read a seekable IPSW on stdin or a passed descriptor")
 	selective := fl.Bool("safari", false, "retrieve Safari files by HTTP range from the pinned phone IPSW")
 	packer := fl.String("safari-pack", "", "path to the bundled seekable Safari cache verifier")
+	export := fl.Bool("prepare-box", false, "stop before device identity and data creation")
+	box := fl.Bool("box", false, "receive a prepared phone root using the setup code on stdin")
+	checkBox := fl.Bool("check-box", false, "receive and validate without creating a device")
 	measure := fl.Bool("measure-storage", false, "report allocated bytes at quiescent Safari CI stage boundaries")
 	socket := fl.String("local-ipsw-socket", "", "private Unix socket for IPSW descriptor")
 	keep := fl.Bool("keep", false, "keep the images afterwards")
 	device := fl.String("device", phoneDevice, "the device the firmware is for")
 	fl.Parse(args)
+	if *export && (!*selective || *packer == "" || *device != phoneDevice) {
+		return fmt.Errorf("box preparation requires a selective packed phone root")
+	}
 	if *firmware == "" || *root == "" || *ikernel == "" {
 		usage()
 	}
 	fw, ok := firmwares[*device]
 	if !ok {
 		return fmt.Errorf("no firmware known for %s", *device)
+	}
+	if *box || *checkBox {
+		if *device != phoneDevice || *export || *local || *selective || *socket != "" {
+			return fmt.Errorf("select one phone setup source")
+		}
+		return receiveBox(*root, *ikernel, *checkBox)
 	}
 	img := func(name string) string { return filepath.Join(*firmware, name) }
 	open := func(name string) (*image, error) { return openImage(img(name)) }
@@ -347,6 +359,11 @@ func install(args []string) error {
 		var opts extractOptions
 		if *selective && *packer != "" {
 			stream = &safariStream{helper: *packer, host: HostOptions(), sample: sample}
+			if *export {
+				// The build server has no matching ARM feature flags. Use the
+				// existing compatibility rewrites even on newer phones.
+				stream.host = Options{Ldar: true, NoLse2: true, NoPauth: true, SoftPacga: true}
+			}
 			opts = stream.options(cryptexRoot, cryptexCache)
 		} else {
 			opts = installOptions(cryptexRoot, false, cryptexCache)
@@ -413,34 +430,21 @@ func install(args []string) error {
 		return fmt.Errorf("shared cache: %w", err)
 	}
 
-	step("registry")
-	if _, err := ensureDeviceIdentity(*root); err != nil {
-		return fmt.Errorf("device identity: %w", err)
+	if *export {
+		// Transfer the source tree only. Each phone creates its own registry,
+		// identity and writable disk after receiving the verified files.
+		tree, err := os.ReadFile(img(fw.deviceTree) + ".local")
+		if err != nil {
+			return err
+		}
+		return writeFileAtomic(filepath.Join(*root, ".box-tree"), tree)
 	}
 	treePath := img(fw.deviceTree)
 	if *local || observed != nil {
 		treePath += ".local"
 	}
-	if err := installRegistry(*root, treePath); err != nil {
-		return fmt.Errorf("registry: %w", err)
-	}
-
-	step("data")
-	if *device == macDevice {
-		if err := prepareMacOSData(*root); err != nil {
-			return fmt.Errorf("macOS data volume: %w", err)
-		}
-	} else {
-		if err := prepareData(*root, *ikernel, false, "no"); err != nil {
-			return fmt.Errorf("data volume: %w", err)
-		}
-	}
-
-	// What scripts/demo.sh marks a root it installed with.
-	for _, f := range []string{".system-volume", "private/var/.data-volume"} {
-		if err := os.WriteFile(filepath.Join(*root, f), nil, 0o644); err != nil {
-			return err
-		}
+	if err := finishVolumes(*root, treePath, *ikernel, *device, step); err != nil {
+		return err
 	}
 	if !*keep && !*local && observed == nil {
 		for _, name := range []string{fw.systemImage, fw.cryptexImage, fw.appCryptexImage} {
@@ -453,6 +457,36 @@ func install(args []string) error {
 	}
 	step("done")
 	complete = true
+	return nil
+}
+
+// Both setup paths create the registry and writable volumes on the receiving phone.
+func finishVolumes(root, treePath, ikernel, device string, step func(string)) error {
+	step("registry")
+	if _, err := ensureDeviceIdentity(root); err != nil {
+		return fmt.Errorf("device identity: %w", err)
+	}
+	if err := installRegistry(root, treePath); err != nil {
+		return fmt.Errorf("registry: %w", err)
+	}
+
+	step("data")
+	if device == macDevice {
+		if err := prepareMacOSData(root); err != nil {
+			return fmt.Errorf("macOS data volume: %w", err)
+		}
+	} else {
+		if err := prepareData(root, ikernel, false, "no"); err != nil {
+			return fmt.Errorf("data volume: %w", err)
+		}
+	}
+
+	// What scripts/demo.sh marks a root it installed with.
+	for _, f := range []string{".system-volume", "private/var/.data-volume"} {
+		if err := os.WriteFile(filepath.Join(root, f), nil, 0o644); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
