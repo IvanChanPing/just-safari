@@ -244,6 +244,14 @@ func install(args []string) error {
 		// removable bundles and their widgets. Never prune an existing user's data.
 		// Keep Safari and handlers for files, photos, camera, passwords and sharing.
 		normal := systemOpts.filter
+		if observed != nil {
+			// Selective setup leaves empty language folders after filtering.
+			// Compare the preboot inventory and five-site run with 50622285349.
+			systemOpts.skipEmpty = func(rel string) bool {
+				return strings.HasSuffix(rel, ".lproj") &&
+					(strings.HasPrefix(rel, "System/Library/") || strings.HasPrefix(rel, "Applications/"))
+			}
+		}
 		systemOpts.filter = func(dir string, entries []apfs.Entry) []apfs.Entry {
 			entries = normal(dir, entries)
 			if observed != nil {
