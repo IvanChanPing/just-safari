@@ -388,7 +388,8 @@ public final class SetupActivity extends Activity {
         next.setEnabled(ok);
     }
 
-    // Run 50621148455 unpacked 7.98 GB. Allow 3.90 GB of ranges plus filesystem overhead.
+    // The full cache is needed until disk formatting finishes. Run 50641018151
+    // recorded 11.86 GB during setup, before the compact layout was published.
     private static final long SAFARI_SPACE = 13_000_000_000L;
 
     /** The device's memory as sold: what Android reports, rounded up to the nearest size sold. */
@@ -888,7 +889,13 @@ public final class SetupActivity extends Activity {
             boolean on = DownloadService.installing();
             int permille = on ? (int) (i.done * 1000 / FirmwareInstall.total()) : 0;
             progress.setProgress(permille);
-            progressText.setText(on ? installStep(this) + " · " + permille / 10 + " %" : "");
+            // Compression follows extraction and has its own file counter.
+            if (on && i.packing > 0) {
+                progress.setProgress((i.packing - 1) * 1000 / Math.max(1, i.packCount));
+                progressText.setText(R.string.js_compress);
+            } else {
+                progressText.setText(on ? installStep(this) + " · " + permille / 10 + " %" : "");
+            }
             progressDetail.setText(on ? FirmwareInstall.progressDetail(this) : "");
             progressDetail.setTextColor(GREY);
             return;
