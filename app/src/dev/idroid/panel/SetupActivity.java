@@ -364,12 +364,14 @@ public final class SetupActivity extends Activity {
         // Enough for a download, or only for an IPSW already on the phone (amber), or neither.
         boolean storage = Setup.storageOk(this), storageLocal = Setup.storageOkLocal(this);
         if (!FirmwareDownload.withinSetupBudget(Device.current(this))) storage = storageLocal;
+        boolean safari = Device.current(this) == Device.PHONE && !FirmwareDownload.downloaded(this);
+        if (safari) storage = storageLocal = Kernel.hasFirmware(this) || Setup.freeStorage(this) >= SAFARI_SPACE;
         ok &= storageLocal;
         String free = Setup.bytes(Setup.freeStorage(this));
         item(R.string.device_storage, Kernel.hasFirmware(this) ? getString(R.string.device_storage_installed, free)
                 : storage ? getString(R.string.device_storage_ok, free)
                 : storageLocal ? getString(R.string.device_storage_local, free, Setup.bytes(Setup.storageNeeded(this)))
-                : getString(R.string.device_storage_low, free, Setup.bytes(Setup.storageNeededLocal(this))),
+                : getString(R.string.device_storage_low, free, Setup.bytes(safari ? SAFARI_SPACE : Setup.storageNeededLocal(this))),
                 storage ? GREEN : storageLocal ? AMBER : RED);
         offerCleanup();
 
@@ -385,6 +387,9 @@ public final class SetupActivity extends Activity {
         }
         next.setEnabled(ok);
     }
+
+    // 8.28 GB installed plus 3.90 GB of reusable ranges and space for staging and data.
+    private static final long SAFARI_SPACE = 16_000_000_000L;
 
     /** The device's memory as sold: what Android reports, rounded up to the nearest size sold. */
     private int soldMemory() {
@@ -728,7 +733,10 @@ public final class SetupActivity extends Activity {
         String total = Setup.bytes(FirmwareDownload.total(this));
         Device device = Device.current(this);
         boolean localOnly = !FirmwareDownload.withinSetupBudget(device);
-        if (localOnly) {
+        boolean safari = device == Device.PHONE && !FirmwareDownload.downloaded(this);
+        if (safari) {
+            text(body, getString(R.string.js_setup), 16, WHITE);
+        } else if (localOnly) {
             if (!FirmwareDownload.downloaded(this))
                 text(body, getString(R.string.js_local_firmware, device.system, device.version,
                         device.build, device.name, total), 16, WHITE);
@@ -737,7 +745,7 @@ public final class SetupActivity extends Activity {
         }
         offerCleanup();
         if (DownloadService.localRunning()) {
-            text(body, getString(R.string.local_install), 15, WHITE);
+            text(body, getString(R.string.install_body), 15, WHITE);
             progress = ui.progress(body, dp(20));
             progressText = text(body, "", 15, WHITE);
             progressDetail = text(body, "", 14, GREY);
@@ -747,6 +755,20 @@ public final class SetupActivity extends Activity {
         }
         if (!DownloadService.running() && FirmwareInstall.status.phase == FirmwareInstall.Phase.FAILED)
             text(body, FirmwareInstall.status.error, 15, RED);
+        if (safari && !DownloadService.running() && Setup.freeStorage(this) >= SAFARI_SPACE) {
+            button(body, getString(R.string.js_start), v -> Dialogs.builder(this)
+                    .setTitle(R.string.js_start)
+                    .setMessage(R.string.js_confirm)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.js_download, (dialog, which) -> {
+                        if (DownloadService.running() || Device.current(this) != Device.PHONE
+                                || Setup.freeStorage(this) < SAFARI_SPACE) {
+                            render();
+                            return;
+                        }
+                        DownloadService.startSafari(this);
+                    }).show());
+        }
         if (!DownloadService.running() && !FirmwareDownload.downloaded(this)
                 && FirmwareDownload.have(this) == 0 && Setup.storageOkLocal(this)) {
             button(body, getString(R.string.local_open), v -> {
@@ -785,9 +807,9 @@ public final class SetupActivity extends Activity {
                 text(body, getString(R.string.js_partial_firmware), 15, AMBER);
                 button(body, getString(R.string.firmware_cancel), v -> cancelDownload());
             }
-            if (!Setup.storageOkLocal(this)) {
+            if (safari ? Setup.freeStorage(this) < SAFARI_SPACE : !Setup.storageOkLocal(this)) {
                 text(body, getString(R.string.device_storage_low, Setup.bytes(Setup.freeStorage(this)),
-                        Setup.bytes(Setup.storageNeededLocal(this))), 15, RED);
+                        Setup.bytes(safari ? SAFARI_SPACE : Setup.storageNeededLocal(this))), 15, RED);
                 button(body, getString(R.string.retry), v -> render());
             }
             return;
