@@ -29,6 +29,28 @@ jobs:
         run: |
           ./with-apfs.sh vet ./...
           ./with-apfs.sh test ./...
+  packed-cache:
+    if: github.ref == 'refs/heads/codex/just-safari-app-20261220'
+    needs: apk
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: just-safari-${{ github.run_id }}
+      - name: Verify the shipped Android packer against actual APK binaries
+        run: |
+          set -euo pipefail
+          unzip -j just-safari.apk lib/arm64-v8a/libsafaripack.so lib/arm64-v8a/libfwprep.so
+          chmod +x libsafaripack.so
+          ./libsafaripack.so "$PWD/libsafaripack.so" "$PWD/check.map"
+          ./libsafaripack.so "$PWD/libfwprep.so" "$PWD/cache.map"
+          ./libsafaripack.so "$PWD/libfwprep.so" "$PWD/cache.map" "$PWD/restored"
+          cmp libfwprep.so restored
+          if ./libsafaripack.so "$PWD/libsafaripack.so" "$PWD/cache.map" 2>rejected; then exit 1; fi
+          grep 'safari-pack:' rejected
+          ./libsafaripack.so "$PWD/libfwprep.so" "$PWD/cache.map"
   welcome:
     if: github.ref == 'refs/heads/codex/just-safari-app-20261220'
     needs: apk
