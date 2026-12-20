@@ -216,7 +216,33 @@ func install(args []string) error {
 	if fw.cryptexImage == "" {
 		systemCache = iosCacheDir
 	}
-	err = extract(im, "", *root, installOptions(*root, true, systemCache), progressBytes)
+	systemOpts := installOptions(*root, true, systemCache)
+	if *device == phoneDevice && justSafariEnabled {
+		// Filter only fresh phone extraction, before stageSystemApps registers
+		// removable bundles and their widgets. Never prune an existing user's data.
+		// Keep Safari and handlers for files, photos, camera, passwords and sharing.
+		normal := systemOpts.filter
+		systemOpts.filter = func(dir string, entries []apfs.Entry) []apfs.Entry {
+			entries = normal(dir, entries)
+			if dir != "private/var/staged_system_apps" {
+				return entries
+			}
+			return slices.DeleteFunc(entries, func(e apfs.Entry) bool {
+				switch e.Name {
+				case "Books.app", "AppleTV.app", "Calculator.app", "MobileCal.app",
+					"MobileTimer.app", "Compass.app", "FaceTime.app", "FindMy.app",
+					"Freeform.app", "Health.app", "Home.app", "MobileStore.app",
+					"Maps.app", "Measure.app", "Music.app", "News.app", "MobileNotes.app",
+					"Podcasts.app", "Reminders.app", "Stocks.app", "Tips.app",
+					"VoiceMemos.app", "Weather.app", "Bridge.app", "Fitness.app":
+					fmt.Fprintf(os.Stderr, "Just Safari: omit staged bundle %s\n", e.Name)
+					return true
+				}
+				return false
+			})
+		}
+	}
+	err = extract(im, "", *root, systemOpts, progressBytes)
 	im.Close()
 	if err != nil {
 		return fmt.Errorf("system volume: %w", err)
