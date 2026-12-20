@@ -73,7 +73,13 @@ void fill(unsigned i) {
   size_t n = ZSTD_seekable_decompressFrame(a.reader, dst, kFrame, local);
   bool ok = !ZSTD_isError(n) && n && n == ZSTD_seekable_getFrameDecompressedSize(a.reader, local);
   if (ok) __builtin___clear_cache(reinterpret_cast<char*>(dst), reinterpret_cast<char*>(dst + n));
+  // Per-frame accounting belongs to the ARM64 workflow. Keep Android
+  // logs bounded while retaining all decoder failures.
+#ifdef __ANDROID__
+  if (!ok) logf("safari-pager error frame=%u", i);
+#else
   logf("safari-pager %s frame=%u bytes=%zu", ok ? "ready" : "error", i, n);
+#endif
   __atomic_store_n(&shared->state[i], ok ? kReady : kError, __ATOMIC_RELEASE);
   wake(&shared->state[i]);
 }
