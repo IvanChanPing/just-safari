@@ -20,7 +20,7 @@ SAMPLE_SECONDS = 15
 QUIET_SECONDS = 2 * SAMPLE_SECONDS
 STARTUP_LIMIT = 900
 PHRASES = {
-    "home": ("settings", "camera", "photos"),
+    "home": ("settings", "search"),
     "safari": ("start page", "favorites", "privacy report"),
     "apple": ("apple.com", "iphone"),
     "tip": ("speed up your typing", "continue"),
@@ -45,6 +45,12 @@ def classify(path, stage):
     if stage == "google.com" and "google account" in words and "email or phone" in words:
         return "account-redirect"
     if all(term in words for term in PHRASES[stage]):
+        if stage == "home":
+            # Confirm the target itself even when no other removable apps exist.
+            try:
+                safari_icon(path)
+            except ValueError:
+                return "unconfirmed"
         return stage
     if stage == "keyboard" and all(term in words for term in PHRASES["tip"]):
         return "tip"
