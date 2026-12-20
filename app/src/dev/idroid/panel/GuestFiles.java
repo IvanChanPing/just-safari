@@ -46,7 +46,9 @@ final class GuestFiles {
 
     private GuestFiles() { }
 
-    static void install(Context c, File root, boolean enableCamera, boolean enableSileo, boolean islandFill) {
+    // A compact root requires a successful overlay check before launching.
+    // The ordinary paths retain their existing best-effort job registration.
+    static boolean install(Context c, File root, boolean enableCamera, boolean enableSileo, boolean islandFill) {
         Device device = Device.current(c);
         if (device == Device.MAC) {
             copyCached(c, "assets/audio-mac/iDroidAudio.driver/", new File(root, "Library/Audio/Plug-Ins/HAL/iDroidAudio.driver"));
@@ -54,14 +56,14 @@ final class GuestFiles {
             daemonJobs(c, root, false, null);
             timeZone(root, device);
             registry(c, root);
-            return;
+            return true;
         }
         if (!device.ios()) {  // the daemons and the driver are built for iOS
             // fwprep's part of an update all the same: its daemon lists and the cache's code
             // patches for a root an older build prepared (iDroid's own jobs it leaves out there).
             daemonJobs(c, root, false, null);
             registry(c, root);
-            return;
+            return true;
         }
         if (device == Device.PHONE) MicLink.prepare(c, root.getParentFile());
         copyCached(c, "assets/audio/iDroidAudio.driver/", new File(root, "Library/Audio/Plug-Ins/HAL/iDroidAudio.driver"));
@@ -70,8 +72,9 @@ final class GuestFiles {
         appCryptex(c, root, device);
         // With the launch daemons of the bootstrap's packages where that setting is on: a
         // boot without it (off, or a safe boot) runs none of them.
-        daemonJobs(c, root, enableSileo && SileoBootstrap.isInstalled(root),
+        boolean prepared = daemonJobs(c, root, enableSileo && SileoBootstrap.isInstalled(root),
                 device == Device.PHONE ? (islandFill ? "yes" : "no") : null);
+        if (!prepared && compact(root)) return false;
         shallowFramebuffer(root);
         timeZone(root, device);
         registry(c, root);
@@ -87,6 +90,11 @@ final class GuestFiles {
             // Not to be tried again at every boot: Settings shows it off and downloads again.
             if (!SileoBootstrap.isInstalled(root)) SileoDownload.reject(downloads);
         }
+        return true;
+    }
+
+    private static boolean compact(File root) {
+        return new File(root, "private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/.safari-packed-v1").isFile();
     }
 
     /**
@@ -165,6 +173,9 @@ final class GuestFiles {
         if (existing.isFile()) cancelAppCryptexBackfill(root);
         File dmg = existing.isFile() ? existing : (stagedDmg.isFile() ? stagedDmg : null);
         if (dmg == null) {
+            // The compact setup already includes the App cryptex. Never
+            // silently fetch another component for a damaged selective root.
+            if (compact(root)) return;
             if (!hasUnmeteredInternet(c)) return;
             if (!hasAppCryptexSpace(c, home)) return;
             BackfillTask task = startAppCryptexBackfill(key, root, cryptexesDir, backfillDir, device, member, stagedDmg);
@@ -430,14 +441,14 @@ final class GuestFiles {
      * a root needs (an older prune version, a missing stamp, iDroid's jobs, the guest daemons
      * present) and changes nothing where it is current, so it runs before every boot.
      */
-    private static void daemonJobs(Context c, File root, boolean packages, String islandFill) {
+    private static boolean daemonJobs(Context c, File root, boolean packages, String islandFill) {
         if (!new File(root, "System/Library/xpc/launchd.plist").exists()
-                && !new File(root, "System/Library/xpc/launchd.plist.orig").exists()) return;
+                && !new File(root, "System/Library/xpc/launchd.plist.orig").exists()) return false;
         try {
             File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
             if (!fwprep.exists()) {
                 Log.w(TAG, "no fwprep in this build: cannot register guest daemons");
-                return;
+                return false;
             }
             java.util.List<String> command = new java.util.ArrayList<>(
                     java.util.Arrays.asList(fwprep.getPath(), "job", "-root", root.getPath()));
@@ -452,11 +463,13 @@ final class GuestFiles {
                     .start();
             if (!BootWait.exited(p, 30)) p.destroy();
             else if (p.exitValue() != 0) Log.w(TAG, "fwprep job failed (files/fwprep-job.log)");
+            else return true;
         } catch (IOException e) {
             Log.w(TAG, "cannot register guest daemons", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+        return false;
     }
 
     /**
