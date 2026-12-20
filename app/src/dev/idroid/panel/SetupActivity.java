@@ -124,8 +124,11 @@ public final class SetupActivity extends Activity {
         bar.addView(next);
         root.addView(bar);
         setContentView(root);
-        // 下载 / 初始化向导也隐藏状态栏与导航栏；root 自身的内边距会叠加刘海安全区。
-        immersive = ImmersiveMode.attach(this, root);
+        // Android 11 can put nav_input_consumer above the guide when bars
+        // are hidden. Keep normal window insets and navigation on that release.
+        if (android.os.Build.VERSION.SDK_INT != android.os.Build.VERSION_CODES.R) {
+            immersive = ImmersiveMode.attach(this, root);
+        }
 
         opened = Device.current(this);
         if (saved != null) step = Step.valueOf(saved.getString("step", Step.WELCOME.name()));
