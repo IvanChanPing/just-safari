@@ -86,11 +86,22 @@ jobs:
           time docker run --rm --platform linux/arm64 -v "$D:/data" "${extra[@]}" -e SOURCE="$source" --entrypoint sh "$IMG" -c \
             'if [ "$SOURCE" = -local-ipsw ]; then exec 0</data/firmware/fw.ipsw; fi
              exec fwprep install $SOURCE -firmware /data/firmware -root /data/root -ikernel /usr/local/bin/ikernel -device iPhone14,7' \
-            2>&1 | grep -v '^progress ' | tail -40 | tee out/install.log
+            2>&1 | grep --line-buffered -v '^progress ' | while IFS= read -r line; do
+              if [[ "${{ inputs.app }}" == measure && "$line" == "step "* ]]; then
+                printf '%s ' "$line" >> out/storage.txt
+                sudo du -s -B1 "$D" >> out/storage.txt
+              fi
+              printf '%s\n' "$line"
+            done | tail -40 | tee out/install.log
           if [ "${{ inputs.app }}" = measure ]; then
             test ! -e "$D/firmware/fw.ipsw"
             grep 'Safari ranges:' out/install.log
             sudo find "$D/firmware/ranges-24B156" -type f -printf '%f\n' > out/requested-spans.txt
+            sudo du -s -B1 "$D/root" "$D/firmware/ranges-24B156" "$D" >> out/storage.txt
+            sudo find "$D/firmware/ranges-24B156" -type f -delete
+            sudo rmdir "$D/firmware/ranges-24B156"
+            sudo du -s -B1 "$D" >> out/storage.txt
+            cat out/storage.txt
           fi
           [ "${{ inputs.app }}" = measure ] || rm -f "$D/firmware/fw.ipsw"; df -h "$D" | tee -a out/install.log
       # measure: the AEA segment and cluster size of the two big images (aea/segment_info_test.go, read from the real
