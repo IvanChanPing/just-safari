@@ -1,6 +1,12 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-20 END OF SESSION (latest, supersedes the lines below): v0.11.0.33 = setup fetches only Safari.app+dyld+launchd+main cache
+  (15.4 MB from Apple IPSW by HTTP Range, CI-verified); phone boot stopped before launchd (missing System/Cryptexes/OS link;
+  fixed in 4d149b7, built but NOT handed out). DECISION FACT: SpringBoard+Safari read 83/85 cache files = 6.25 GB on disk,
+  so no whole-file install fits a 3 GB phone. Only path: B = ikernel fetches cache pages from the IPSW on first touch.
+  NEXT: research B in kernel/loader.cpp + memobj on_remote_fault (lazy-fill precedent); find App Lock key (com.apple.app.lock)
+  in SpringBoard/ManagedConfiguration binaries pulled from the IPSW. No builds until that plan is complete and checked.
 - Goal (owner 2026-12-19): installable app = iDroid booting iOS with only what Safari needs; own public repo.
 - DONE: repo IvanChanPing/just-safari (PUBLIC) = iDroid v0.11.0 + 7f8c4b1 (fwprep trim justsafari.go + keep list,
   rename to "Just Safari"/com.ivanchanping.justsafari, compass icon + boot picture, CI build.yml + idroid-safari.yml).
@@ -182,3 +188,8 @@
   System/Library/Caches/com.apple.dyld: No such file or directory" (loader.cpp:820-822; shared_cache_dir kDirs[0]).
   System/Cryptexes/OS = 34-byte symlink (all-files.txt.gz). Fixed: keep the link (remote filter + last-step walk). Owner said Do.
   Also asked: boot straight into Safari, no Home Screen -> researching (UNVERIFIED whether a UIKit app runs without SpringBoard).
+- 2026-12-20 DECISION FACT (from measure runs 50520448459 + 50526493622 already in this journal, no new run): a boot to
+  Home Screen + Safari read 83 of 85 shared-cache files (6.25 GB unpacked on disk) and touched 1.99 GB of them in memory
+  (+0.70 GB System volume). ikernel maps cache files from disk, so ANY "install whole files" build that boots SpringBoard
+  + Safari needs >= ~6.3 GB on disk -> cannot fit a phone with 3 GB free. Only on-demand fetch (B: ikernel fetches cache
+  pages from Apple's IPSW when first touched) can. App Lock on-device key: not yet found (binaries not on box; web: none).
