@@ -1,5 +1,11 @@
 # Changelog — Just Safari
 
+## 2026-12-20 11:46 UTC — selective setup v1
+- Use the phone profile from run 50617894993 in fwprep and ARM64 CI. Bundle path hashes only.
+- Add an explicit Android setup choice for selected Apple ranges with a 3.90 GB per-attempt limit,
+  saved ranges, progress and cancellation. The first selective run (50619515767) used 3,896,979,774 bytes.
+  Keep bulk downloading disabled and retain local file support.
+
 ## 2026-12-19 — first version (on iDroid v0.11.0)
 - Forked iDroid v0.11.0 (tiann/iDroid 4dd8a9a) unchanged as the first commit.
 - fwprep: just-Safari trim (`justsafari.go`) after iDroid's own prune: launchd jobs / app extensions not in
