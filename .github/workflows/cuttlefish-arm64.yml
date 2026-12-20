@@ -1,4 +1,4 @@
-# Boots a real ARM64 Android (Cuttlefish aosp_cf_arm64_phone, Android 13, build 10449138 from
+# Boots a real ARM64 Android (Cuttlefish aosp_cf_arm64_only_phone, aosp-main-throttled build 13282034 from
 # ci.android.com) on a free x86 GitHub runner. The ARM64 guest runs under QEMU full-system emulation
 # (Cuttlefish defaults to QEMU and emulates all CPU features on a non-native host, device/google/cuttlefish
 # d7060937b). Slice 1: boot, install Just Safari, open it from the launcher. Every step's output is uploaded.
@@ -14,8 +14,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 340
     env:
-      BID: "10449138"
-      TGT: aosp_cf_arm64_phone-trunk_staging-userdebug
+      BID: "13282034"
+      TGT: aosp_cf_arm64_only_phone-trunk_staging-userdebug
       CF: /mnt/cf
       OUT: /mnt/out
       APK_URL: https://204-168-163-118.sslip.io/trackers/static/just-safari-claude-a243cea.apk
@@ -40,10 +40,12 @@ jobs:
         working-directory: /mnt/cf
         run: |
           B=https://ci.android.com/builds/submitted/$BID/$TGT/latest/raw
+          set -o pipefail
+          # Build 10449138 (aosp-main) returned 404 for both files on 2026-12-20; 13282034 is the latest on aosp-main-throttled.
           set -x
           # Record what each download really returned; the first run's failure left no readable log.
-          for f in "aosp_cf_arm64_phone-img-$BID.zip:img.zip" "cvd-host_package.tar.gz:host.tar.gz"; do
-            curl -sSL --retry 3 -o "${f#*:}" -w "${f%%:*} http=%{http_code} bytes=%{size_download} url=%{url_effective}\n" "$B/${f%%:*}" 2>&1 | tee -a $OUT/downloads.txt
+          for f in "aosp_cf_arm64_only_phone-img-$BID.zip:img.zip" "cvd-host_package.tar.gz:host.tar.gz"; do
+            curl -fsSL --retry 3 -o "${f#*:}" -w "${f%%:*} http=%{http_code} bytes=%{size_download} url=%{url_effective}\n" "$B/${f%%:*}" 2>&1 | tee -a $OUT/downloads.txt
           done
           ls -l img.zip host.tar.gz | tee -a $OUT/downloads.txt; file img.zip host.tar.gz | tee -a $OUT/downloads.txt
           df -h /mnt | tee -a $OUT/downloads.txt
