@@ -44,6 +44,10 @@ public final class DownloadService extends Service {
         c.startService(new Intent(c, DownloadService.class).setAction(CLEAN).putExtra("model", device.model));
     }
     private static final String SAFARI = "dev.idroid.panel.SAFARI";
+    static void startSafari(Context c, String code) {
+        c.startService(new Intent(c, DownloadService.class).setAction(SAFARI).putExtra("setupCode", code));
+    }
+
     static void startSafari(Context c) {
         c.startService(new Intent(c, DownloadService.class).setAction(SAFARI));
     }
@@ -123,7 +127,8 @@ public final class DownloadService extends Service {
                     int notice = clearStaging(intent.getStringExtra("model"));
                     main.post(() -> Toast.makeText(this, notice, Toast.LENGTH_LONG).show());
                 } else if (local != null || selective) {
-                    installing = new FirmwareInstall(this, local, selective);
+                    String code = selective ? intent.getStringExtra("setupCode") : null;
+                    installing = new FirmwareInstall(this, local, selective, code);
                     if (!cancelled && !Kernel.hasFirmware(this)) installing.run();
                 } else {
                     if (!FirmwareDownload.downloaded(this)) d.run();
