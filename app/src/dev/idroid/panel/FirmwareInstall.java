@@ -171,6 +171,7 @@ final class FirmwareInstall {
             String message = stopped ? null : integrityError(device, lastError);
             status.error = message != null ? message : context.getString(R.string.install_failed, e.getMessage());
             status.phase = stopped ? Phase.IDLE : Phase.FAILED;
+            if (!stopped) Kernel.sendLog(context, new File(home, "fwprep.log"), "just-safari-setup", "setup error " + status.error);
             return false;
         } finally {
             Process p = process;

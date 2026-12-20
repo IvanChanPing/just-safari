@@ -57,6 +57,47 @@ final class Kernel {
     private Kernel() { }
 
     /** The directory of the device the app is now (Device): files/ for the phone. */
+    /**
+     * Just Safari log upload (owner order 2026-12-20, same sink as branch claude/just-safari-crashinfo 62f3ad9):
+     * posts the last 256 KiB of a log (ikernel.log when iOS exits unexpectedly, fwprep.log when setup fails) to
+     * https://204-168-163-118.sslip.io/imelog/<path> on a background thread, so failures reach the developer
+     * without the user fetching logs. Best effort. Read on the box: grep -A400 'imelog/just-safari'
+     * /mnt/HC_Volume_105518598/agent-work/diagnostics/phone-ai/imelog.log
+     */
+    static void sendLog(Context c, File log, String path, String what) {
+        new Thread(() -> {
+            try {
+                byte[] tail = new byte[0];
+                if (log.isFile()) {
+                    try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(log, "r")) {
+                        long len = f.length(), from = Math.max(0, len - 262144);
+                        tail = new byte[(int) (len - from)];
+                        f.seek(from);
+                        f.readFully(tail);
+                    }
+                }
+                String version = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
+                java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(
+                        "https://204-168-163-118.sslip.io/imelog/" + path).openConnection();
+                h.setConnectTimeout(15000);
+                h.setReadTimeout(15000);
+                h.setDoOutput(true);
+                h.setRequestMethod("POST");
+                h.setRequestProperty("X-Device", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL
+                        + " Android " + android.os.Build.VERSION.RELEASE);
+                try (java.io.OutputStream o = h.getOutputStream()) {
+                    o.write(("version " + version + "\n" + what + "\n---- " + log.getName() + " tail\n")
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    o.write(tail);
+                }
+                Log.i(TAG, "log sent to " + path + ": HTTP " + h.getResponseCode());
+                h.disconnect();
+            } catch (Exception e) {
+                Log.w(TAG, "log not sent to " + path, e);
+            }
+        }, "log-upload").start();
+    }
+
     static File home(Context c) {
         return Device.current(c).home(c);
     }
@@ -735,6 +776,7 @@ final class Kernel {
                 return;
             }
             if (unexpectedExit) {
+                sendLog(c, new File(home(c), "ikernel.log"), "just-safari-boot", "ikernel exited " + p.exitValue());
                 report(boot, WifiLink::stop);
                 return;  // killed, crashed, or stopped by the app: the boot watcher's to report
             }
