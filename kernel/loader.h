@@ -31,10 +31,12 @@ const char* known_path(uint64_t dev, uint64_t ino);
 const char* shared_cache_dir();
 void map_shared_cache(const char* guest_dir);
 #ifdef SAFARI_PAGER
-// The pager trial maps one read-only file and services only its read faults.
-// The five-site workflow checks the frame count and bytes in pager.txt.
-void* map_linkedit(const char* path, uint64_t address, uint64_t size, uint64_t file_offset);
-bool linkedit_fault(uint64_t addr, const unsigned char* context, uint64_t remaining);
+// The pager workflow checks each prepared subcache and all of its regions.
+// The main file keeps its real inode. Writable regions use private remaps.
+void* map_packed(const char* path, uint64_t addr, uint64_t len, uint64_t off, int prot, bool writable);
+void start_pager();
+bool prepare_packed(uint64_t addr, uint64_t len);
+bool packed_fault(uint64_t addr, const unsigned char* context, uint64_t remaining);
 #endif
 // Resets guest VM and prepares the shared cache for a fresh exec: when this process
 // inherited pristine read-only/RX shared cache mappings, keeps them intact and only
