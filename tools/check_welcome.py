@@ -85,8 +85,19 @@ def launch():
         return
     width, height = map(int, re.findall(rb"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
     x = str(width // 2)
-    adb("shell", "input", "swipe", x, str(height * 4 // 5), x, str(height // 6), "450")
-    tap(screen("apps", ["Just Safari"], launcher=True), "Just Safari")
+    # A cold Pixel launcher may still be on Home after the first gesture.
+    # Repeat only while the launcher shows the same Home controls.
+    deadline = time.monotonic() + WINDOW
+    while time.monotonic() < deadline:
+        adb("shell", "input", "swipe", x, str(height * 4 // 5), x, str(height // 6), "300")
+        apps = screen("apps", [], launcher=True)
+        if any("Just Safari" in (n.get("text"), n.get("content-desc")) for n in apps):
+            tap(apps, "Just Safari")
+            return
+        if not any(n.get("text") == "Messages" and n.get("package") == "com.google.android.apps.nexuslauncher"
+                   for n in apps):
+            break
+    raise TimeoutError("Just Safari icon missing from launcher")
 
 
 def enabled(nodes, text):
