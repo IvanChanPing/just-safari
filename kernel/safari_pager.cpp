@@ -34,7 +34,7 @@ ZSTD_seekable* reader;
 unsigned frames;
 int backing = -1;
 unsigned char* output;
-uint64_t base, length;
+uint64_t base, length, start;
 
 void wake(unsigned* word) {
   syscall(SYS_futex, word, FUTEX_WAKE, INT_MAX, nullptr, nullptr, 0);
@@ -61,7 +61,7 @@ void* decode(void*) {
 
 // Called for the first load and full remaps. Only the worker writes the
 // backing store. The pager test compares the archive to the prepared original.
-void* map_linkedit(const char* path, uint64_t address, uint64_t size) {
+void* map_linkedit(const char* path, uint64_t address, uint64_t size, uint64_t file_offset) {
   if (backing < 0) {
     auto archive = std::string(path) + ".map";  // Excluded by is_cache_file.
     FILE* file = fopen(archive.c_str(), "rb");
@@ -78,7 +78,8 @@ void* map_linkedit(const char* path, uint64_t address, uint64_t size) {
         fatal("safari-pager error frame layout");
       bytes += n;
     }
-    if (bytes < size) fatal("safari-pager error short archive");
+    if (file_offset % getpagesize() || file_offset > bytes || size > bytes - file_offset)
+      fatal("safari-pager error invalid archive extent");
     backing = syscall(SYS_memfd_create, "safari-linkedit", 1);
     if (backing < 0 || ftruncate(backing, frames * kFrame)) fatal("safari-pager error backing");
     output = static_cast<unsigned char*>(mmap(nullptr, frames * kFrame, PROT_READ | PROT_WRITE,
@@ -88,13 +89,14 @@ void* map_linkedit(const char* path, uint64_t address, uint64_t size) {
     if (output == MAP_FAILED || shared == MAP_FAILED) fatal("safari-pager error shared memory");
     base = address;
     length = size;
+    start = file_offset;
     pthread_t worker;
     if (pthread_create(&worker, nullptr, decode, nullptr)) fatal("safari-pager error decoder");
     pthread_detach(worker);
     logf("safari-pager mapped bytes=%zu frames=%u", bytes, frames);
   }
-  if (address != base || size != length) fatal("safari-pager error changed mapping");
-  return mmap(reinterpret_cast<void*>(address), size, PROT_NONE, MAP_SHARED | MAP_FIXED, backing, 0);
+  if (address != base || size != length || start != file_offset) fatal("safari-pager error changed mapping");
+  return mmap(reinterpret_cast<void*>(address), size, PROT_NONE, MAP_SHARED | MAP_FIXED, backing, start);
 }
 
 // AArch64 data abort from a read only. Preserve real writes and bad jumps.
@@ -112,7 +114,9 @@ bool linkedit_fault(uint64_t addr, const unsigned char* context, size_t remainin
     remaining -= h->size;
     context += h->size;
   }
-  size_t i = (addr - base) / kFrame;
+  // Frames start at file zero. Intersect each with the actual mapping so
+  // the first frame cannot change protections on the preceding segment.
+  size_t i = (start + (addr - base)) / kFrame;
   auto* state = &shared->state[i];
   unsigned expected = kCold;
   if (__atomic_compare_exchange_n(state, &expected, kRequested, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
@@ -124,7 +128,8 @@ bool linkedit_fault(uint64_t addr, const unsigned char* context, size_t remainin
         errno != EINTR && errno != EAGAIN) return false;
   }
   if (__atomic_load_n(state, __ATOMIC_ACQUIRE) != kReady) return false;
-  size_t offset = i * kFrame;
-  return mprotect(reinterpret_cast<void*>(base + offset), std::min(kFrame, length - offset), PROT_READ) == 0;
+  size_t lo = std::max(start, i * kFrame);
+  size_t hi = std::min(start + length, (i + 1) * kFrame);
+  return mprotect(reinterpret_cast<void*>(base + (lo - start)), hi - lo, PROT_READ) == 0;
 }
 }  // namespace idroid::loader
