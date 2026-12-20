@@ -66,6 +66,7 @@ public final class SetupActivity extends Activity {
     private boolean shownCleaning, shownStaging;
     /** A device chosen on the welcome step is being made the app's (Kernel.switchTo takes a moment). */
     private boolean switching;
+    private boolean showOtherSystems;
     /** 向导页同样使用粘性全屏；null 仅在 attach 前。 */
     private ImmersiveMode immersive;
     private int appliedThemeMode = ThemePrefs.SYSTEM;
@@ -243,24 +244,34 @@ public final class SetupActivity extends Activity {
 
     private void welcome() {
         title.setText(words(getText(R.string.welcome_title)));
-        // One line of what this is, the choice, then the small print: the page is the
-        // choice's, and fits a phone's screen without scrolling.
-        text(body, getText(R.string.welcome_body), 16, WHITE);
-        next.setText(R.string.welcome_start);
-        // Which device: the one the app is now is marked, and another is a tap away. The
-        // words around, the checks and the firmware that follow are the chosen one's.
-        TextView choose = text(body, getString(R.string.welcome_choose), 13, GREY);
-        choose.setPadding(0, dp(4), 0, 0);
+        // Match the installer offered at the firmware step. Continue through
+        // device checks first. Only the later confirmation can request bytes.
         Device current = Device.current(this);
-        for (Device d : Device.listed()) deviceRow(d, d == current);
-        // What Start leads to and under whose license (each row says how much it downloads).
-        text(body, getText(R.string.welcome_note), 13, GREY);
-        // Until the switch is made the app is still the device before: Start waits for it, or
-        // the steps that follow would be that one's.
+        boolean compact = current == Device.PHONE && !current.installed(this)
+                && !FirmwareDownload.downloaded(this);
+        text(body, getText(compact ? R.string.js_intro : R.string.welcome_body), 16, WHITE);
+        deviceRow(Device.PHONE, current == Device.PHONE);
+        if (compact) {
+            text(body, getText(R.string.js_space), 15, WHITE);
+            text(body, getText(R.string.js_next), 14, GREY);
+        }
+        // Keep local imports and installed systems reachable. Never hide a
+        // selected non-phone device during a switch or after recreation.
+        if (current == Device.PHONE) {
+            button(body, getString(showOtherSystems ? R.string.js_hide : R.string.js_other), v -> {
+                showOtherSystems = !showOtherSystems;
+                render();
+            }).setEnabled(!switching);
+        }
+        if (showOtherSystems || current != Device.PHONE) {
+            for (Device d : Device.listed()) if (d != Device.PHONE) deviceRow(d, d == current);
+        }
+        text(body, getText(R.string.js_license), 13, GREY);
+        next.setText(compact ? R.string.js_continue : R.string.welcome_start);
         next.setEnabled(!switching);
     }
 
-    /** One device of the welcome step's choice: its system, then its name and what it costs to have. */
+    /** The selected card and its spoken description advertise the same setup method. */
     private void deviceRow(Device d, boolean chosen) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -273,14 +284,23 @@ public final class SetupActivity extends Activity {
         LinearLayout words = new LinearLayout(this);
         words.setOrientation(LinearLayout.VERTICAL);
         TextView name = new TextView(this);
-        name.setText(d.system + " " + d.version);
+        boolean installed = d.installed(this);
+        boolean cached = chosen && !installed && FirmwareDownload.downloaded(this);
+        boolean compact = d == Device.PHONE && !installed && !cached;
+        String system = d.system + " " + d.version;
+        name.setText(compact ? getString(R.string.js_card, system) : system);
         name.setTextColor(WHITE);
         name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         words.addView(name);
         TextView detail = new TextView(this);
-        detail.setText(d.name + " · " + (d.installed(this) ? getString(R.string.welcome_installed)
-                : getString(R.string.welcome_download, Setup.bytes(d.downloadTotal()))));
+        if (compact) {
+            detail.setText(R.string.js_limit);
+        } else {
+            int label = installed ? R.string.welcome_installed
+                    : cached ? R.string.firmware_downloaded : R.string.js_local_only;
+            detail.setText(d.name + " · " + getString(label));
+        }
         detail.setTextColor(GREY);
         detail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         words.addView(detail);
