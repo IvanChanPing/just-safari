@@ -137,6 +137,29 @@ jobs:
             sudo cmp "$stage/original/$name" "$cache/$name"
           done < "$stage/files"
           echo '82 cache files restored and compared' | tee -a out/seekable.txt
+      - name: Boot with only the linkedit header and a seekable archive
+        if: inputs.app == 'measure' && inputs.tag == 'pager'
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD/js:/src:ro" -v "$PWD/guest:/output" js-kernel sh -ec '
+            cmake -S /src -B /trial -G Ninja -DSAFARI_SEEKABLE=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
+            cmake --build /trial --target ikernel --parallel 3
+            strip /trial/ikernel
+            cp /trial/ikernel /output/ikernel'
+          sha256sum guest/ikernel | tee -a out/machine.txt
+          cmake -S js -B native -DSAFARI_SEEKABLE=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build native --target safari-pack --parallel 3
+          src="$D/root/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e.81.dyldlinkedit"
+          stage="$RUNNER_TEMP/linkedit"
+          mkdir -m 700 "$stage"
+          sudo ln "$src" "$stage/original"
+          sudo test ! -e "$src.map"
+          sudo native/safari-pack "$src" "$src.map" "$stage/restored"
+          sudo cmp "$stage/original" "$stage/restored"
+          sudo dd if="$src" of="$stage/header" bs=262144 count=1 status=none
+          sudo mv "$stage/header" "$src"
+          sudo du -B1 "$stage/original" "$src" "$src.map" | tee out/pager.txt
+          sudo du -sx -B1 "$D" >> out/pager.txt
       - name: Load the reference trace for the isolated page coverage trial
         if: inputs.app == 'measure' && inputs.tag == 'page-trial'
         uses: actions/download-artifact@v4
@@ -350,6 +373,16 @@ jobs:
           docker logs idroid > out/docker.log 2>&1 || true
           docker stop -t 20 idroid >/dev/null 2>&1 || true
           ls -la out out/shots | tail -60
+      - name: Require actual partial frame recovery
+        if: always() && inputs.app == 'measure' && inputs.tag == 'pager'
+        run: |
+          set -euo pipefail
+          sudo du -sx -B1 "$D" >> out/pager.txt
+          grep 'safari-pager mapped' out/docker.log | tee -a out/pager.txt
+          if grep 'safari-pager error' out/docker.log; then exit 1; fi
+          awk -F'bytes=' '/safari-pager ready/ {bytes += $2; n++}
+            END {print n, bytes; exit !(n > 0 && bytes < 697335808)}' out/docker.log | tee -a out/pager.txt
+          grep -q '"complete"' out/checks.jsonl
       - name: Account for allocated blocks after shutdown
         if: always() && inputs.app == 'measure' && inputs.tag == 'allocation' && hashFiles('out/pre.bytes') != ''
         run: |
