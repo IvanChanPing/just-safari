@@ -388,9 +388,9 @@ public final class SetupActivity extends Activity {
         next.setEnabled(ok);
     }
 
-    // The full cache is needed until disk formatting finishes. Run 50641018151
-    // recorded 11.86 GB during setup, before the compact layout was published.
-    private static final long SAFARI_SPACE = 13_000_000_000L;
+    // The compact installer retains retry ranges and only the active
+    // preparation group. ARM64 CI measures every archive before truncation.
+    private static final long SAFARI_SPACE = 9_000_000_000L;
 
     /** The device's memory as sold: what Android reports, rounded up to the nearest size sold. */
     private int soldMemory() {
