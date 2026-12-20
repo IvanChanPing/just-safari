@@ -39,10 +39,20 @@ def screen(label, required, forbidden=()):
 
 
 def tap(nodes, text):
+    """Press the visible button in the focused guide and retain the input evidence."""
     node, = [n for n in nodes if n.get("text", "").casefold() == text.casefold()
              and n.get("enabled") == "true" and n.get("clickable") == "true"]
     x, y, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
-    adb("shell", "input", "tap", str((x + right) // 2), str((y + bottom) // 2))
+    center = str((x + right) // 2), str((y + bottom) // 2)
+    window = adb("shell", "dumpsys", "window", "windows").decode(errors="replace")
+    focus = [line for line in window.splitlines() if "mCurrentFocus" in line]
+    print(text, center, focus, flush=True)
+    if focus and not any(PACKAGE in line for line in focus):
+        raise RuntimeError("another window has focus")
+    # Android 11's input tap gives DOWN and UP the same timestamp. Use a
+    # stationary touch held just beyond ViewConfiguration's 100 ms tap timeout.
+    result = adb("shell", "input", "touchscreen", "swipe", *center, *center, "120")
+    print(result.decode(errors="replace"), flush=True)
 
 
 try:
@@ -50,11 +60,12 @@ try:
     adb("shell", "am", "start", "-W", "-n", PACKAGE + "/dev.idroid.panel.MainActivity")
     expected = ["Safari · iOS", "3.90 GB", "9 GB free", "Set up Safari"]
     old = ["10.8 GB", "10.5 GB", "13.7 GB", "5.0 GB"]
-    tap(screen("welcome", expected, old + ["iPadOS"]), "Other systems")
-    tap(screen("expanded", expected + ["iPadOS", "Local IPSW required"], old), "Hide other systems")
-    tap(screen("collapsed", expected, old + ["iPadOS"]), "Set up Safari")
+    tap(screen("welcome", expected, old + ["iPadOS"]), "Set up Safari")
     tap(screen("checks", ["This device", "Processor"]), "Back")
-    screen("returned", expected, old)
+    tap(screen("returned", expected, old + ["iPadOS"]), "Other systems")
+    tap(screen("expanded", expected + ["iPadOS", "Local IPSW required"], old), "Hide other systems")
+    screen("collapsed", expected, old + ["iPadOS"])
 finally:
     (OUT / "last.png").write_bytes(adb("exec-out", "screencap", "-p"))
     (OUT / "crash.txt").write_bytes(adb("logcat", "-b", "crash", "-d"))
+    (OUT / "input.txt").write_bytes(adb("shell", "dumpsys", "input"))
