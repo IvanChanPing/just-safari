@@ -164,7 +164,12 @@ func install(args []string) error {
 			fmt.Fprintf(os.Stderr, "storage-error %s %v\n", stage, err)
 			return
 		}
-		fmt.Fprintf(os.Stderr, "storage %s %s", stage, out)
+		// Record both versions immediately before releasing each original.
+		if strings.HasPrefix(stage, "pack-") {
+			fmt.Fprintf(os.Stderr, "storage-pack %s %s", stage, out)
+		} else {
+			fmt.Fprintf(os.Stderr, "storage %s %s", stage, out)
+		}
 	}
 	complete := false
 	defer func() {
@@ -318,6 +323,7 @@ func install(args []string) error {
 
 	// The OS cryptex, where the System volume's System/Cryptexes/OS points, and the shared
 	// cache in it; without one the cache is on the System volume.
+	var stream *safariStream
 	cacheDir := filepath.Join(*root, systemCache)
 	if fw.cryptexImage != "" {
 		step("cryptex")
@@ -331,7 +337,16 @@ func install(args []string) error {
 			cryptexRoot = filepath.Join(*root, "System/Volumes/Preboot/Cryptexes/OS")
 			cryptexCache = macCacheDir
 		}
-		err = extract(im, "", cryptexRoot, installOptions(cryptexRoot, false, cryptexCache), progressBytes)
+		// The UUID and CPU patch targets must precede all other cache files.
+		// The compact loader can then format the disk using the finished archive.
+		var opts extractOptions
+		if *selective && *packer != "" {
+			stream = &safariStream{helper: *packer, host: HostOptions(), sample: sample}
+			opts = stream.options(cryptexRoot, cryptexCache)
+		} else {
+			opts = installOptions(cryptexRoot, false, cryptexCache)
+		}
+		err = extract(im, "", cryptexRoot, opts, progressBytes)
 		im.Close()
 		if err != nil {
 			return fmt.Errorf("OS cryptex: %w", err)
@@ -385,7 +400,11 @@ func install(args []string) error {
 	}
 
 	step("cache")
-	if err := patchCache(cacheDir); err != nil {
+	if stream != nil {
+		if err := stream.finish(*root, cacheDir); err != nil {
+			return fmt.Errorf("Safari library storage: %w", err)
+		}
+	} else if err := patchCache(cacheDir); err != nil {
 		return fmt.Errorf("shared cache: %w", err)
 	}
 
@@ -409,14 +428,6 @@ func install(args []string) error {
 	} else {
 		if err := prepareData(*root, *ikernel, false, "no"); err != nil {
 			return fmt.Errorf("data volume: %w", err)
-		}
-	}
-
-	// Disk formatting needs complete caches. Compact only the staged selective
-	// root, after formatting and before any bootable marker or done event.
-	if *selective && *packer != "" {
-		if err := packSafari(*root, cacheDir, *packer); err != nil {
-			return fmt.Errorf("Safari library storage: %w", err)
 		}
 	}
 
