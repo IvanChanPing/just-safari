@@ -26,10 +26,8 @@ if(SAFARI_SEEKABLE)
   add_executable(safari-pack kernel/safari_pack.cpp)
   target_compile_features(safari-pack PRIVATE cxx_std_20)
   target_link_libraries(safari-pack PRIVATE safari_seek)
-  # The Linux CI helper runs in the smaller runtime image, without build libraries.
-  if(NOT ANDROID)
-    target_link_options(safari-pack PRIVATE -static)
-  endif()
+  # Standalone like ikernel. CI can execute the exact signed APK helper on ARM64.
+  target_link_options(safari-pack PRIVATE -static)
   configure_file("${zstd_SOURCE_DIR}/LICENSE" zstd-LICENSE.txt COPYONLY)
 endif()
 
