@@ -1928,7 +1928,30 @@ uint64_t receive(uint32_t name, uint64_t options, uint8_t* buf, uint32_t cap, in
       }
     }
     if (got) {
+#ifdef SAFARI_PROCESS_TRACE
+      // Capture endpoints before copyout frees the message. Port ownership
+      // can change while queued. A reply right alone does not prove a wait.
+      const int32_t from = got->sender_pid;
+      const int32_t to = proc::self_pid();
+      const unsigned kind = (meta.reply_name ? 1u : 0u) | (got->dest_right == R_SEND_ONCE ? 2u : 0u);
+      const unsigned message = got->id;
+#endif
       finish_copyout_msg(got, meta, buf, options);
+#ifdef SAFARI_PROCESS_TRACE
+      // One witness per directed pair and right class, outside the IPC lock.
+      // Include the receiver in the key across forks. Collisions only repeat
+      // evidence. No message bodies or URL data enter the benchmark artifact.
+      if (from > 0 && to > 0 && from != to) {
+        static std::atomic<uint64_t> seen[1024][4]{};
+        const uint64_t pair = (static_cast<uint64_t>(from) << 32) | static_cast<uint32_t>(to);
+        auto& slot = seen[from % 1024][kind];
+        if (slot.exchange(pair, std::memory_order_relaxed) != pair) {
+          struct timespec now{};
+          clock_gettime(CLOCK_MONOTONIC, &now);
+          logf("JS_EDGE %lld %d %d %u %u", now.tv_sec * 1000000000LL + now.tv_nsec, from, to, kind, message);
+        }
+      }
+#endif
       if (meta.io_interest) {
         IpcHold h;
         activate_io_interest(meta.io_interest);
