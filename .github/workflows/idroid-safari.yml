@@ -93,14 +93,21 @@ jobs:
              exec fwprep install $SOURCE -firmware /data/firmware -root /data/root -ikernel /usr/local/bin/ikernel -device iPhone14,7' \
             2>&1 | grep --line-buffered -v '^progress ' | while IFS= read -r line; do
               if [[ "${{ inputs.app }}" == measure && "$line" == "step "* ]]; then
-                printf '%s ' "$line" >> out/storage.txt
-                sudo du -s -B1 "$D" >> out/storage.txt
+                # prepareData removes fwprep-scratch during this live walk.
+                # Count allocated blocks once per inode, then compare the
+                # settled done sample with strict du before clearing ranges.
+                sample=$(sudo find "$D" -ignore_readdir_race -printf '%D %i %b\n' |
+                  awk '!seen[$1,$2]++ {blocks += $3} END {printf "%.0f", blocks * 512}')
+                printf '%s %s\t%s\n' "$line" "$sample" "$D" >> out/storage.txt
               fi
               printf '%s\n' "$line"
-            done | tail -40 | tee out/install.log
+            done | tee out/install.log | tail -40
           if [ "${{ inputs.app }}" = measure ]; then
             test ! -e "$D/firmware/fw.ipsw"
             grep 'Safari ranges:' out/install.log
+            test -f "$D/root/.system-volume" || sudo test -f "$D/root/.system-volume"
+            sudo test -f "$D/root/private/var/.data-volume"
+            test "$(awk '/^step done / {print $3}' out/storage.txt)" = "$(sudo du -s -B1 "$D" | cut -f1)"
             sudo find "$D/firmware/ranges-24B156" -type f -printf '%f\n' > out/requested-spans.txt
             sudo du -s -B1 "$D/root" "$D/firmware/ranges-24B156" "$D" >> out/storage.txt
             sudo find "$D/firmware/ranges-24B156" -type f -delete
