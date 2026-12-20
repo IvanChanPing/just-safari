@@ -42,8 +42,13 @@ jobs:
       - name: iDroid tools and image
         run: |
           git clone -q --depth 1 https://github.com/tiann/iDroid idroid
+          if [ "${{ inputs.app }}" = measure ]; then
+            git -C idroid fetch --depth 1 origin e74136f4065b5eaa88d6437d71b150d7ffc94325
+            git -C idroid checkout --detach FETCH_HEAD
+          fi
           git -C idroid log -1 --format='iDroid %h %ci' | tee -a out/machine.txt
           docker pull --platform linux/arm64 "$IMG" | tail -2
+          docker image inspect "$IMG" --format '{{json .RepoDigests}}' | tee -a out/machine.txt
           # iOS internet: iDroid's guest DNS daemon (docs/architecture.md "Guest networking"; Xcode-built, so not in the
           # image) from the release APK's assets/daemons; docker/entrypoint.sh installs it when mounted at /opt/idroid/guest
           mkdir -p guest && curl -fsSL -o idroid.apk https://github.com/tiann/iDroid/releases/download/v0.10/iDroid-v0.10.apk
@@ -80,7 +85,11 @@ jobs:
           for m in 141-10327-223.dmg.aea 141-09773-235.dmg.aea; do
             (cd js/tools/fwprep && AEA_IPSW="$D/firmware/fw.ipsw" AEA_MEMBER=$m ./with-apfs.sh test -count=1 -run TestSegmentInfo -v ./aea 2>&1 | grep -vE '^=== RUN|^--- PASS|^PASS|^ok ' || true)
           done | tee out/aea.txt
-          rm -f "$D/firmware/fw.ipsw"
+          # Retain this exact IPSW for local replay without a second CDN transfer.
+          test "$(grep -c '^AEA ' out/aea.txt)" = 2
+          sudo apt-get update -q
+          sudo apt-get install -y tesseract-ocr tesseract-ocr-eng
+          (cd js/tools/fwprep && ./with-apfs.sh test -c -o "$GITHUB_WORKSPACE/dm.test" .)
       # iDroid's fwprep already strips RunAtLoad from most daemons (launchd.go pruneLaunchdDocFor), so they start on
       # demand; disabled.plist is rewritten by `fwprep job` (data.go disableDaemonsBut). Removing a job from the pruned
       # /System/Library/xpc/launchd.plist is what stops launchd registering or spawning it at all, and the boot keeps
@@ -156,7 +165,8 @@ jobs:
           f="$D/root/System/Library/CoreServices/SystemVersion.plist"; sudo cat "$f" > /dev/null
           echo "self-check atime after read: $(sudo stat -c %X "$f") (0 = reads are NOT recorded)" | tee -a out/mount.txt
           sudo touch -a -h -d @0 "$f"
-          # empty the page cache, so after the session fincore shows exactly the parts of each file iOS loaded
+          # Track fills from cold boot through each confirmed destination, including read-ahead.
+          sudo python3 js/tools/safari_trace.py start "$D/root"
           sync; echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null; free -m | tee -a out/mount.txt
           zcat out/all-files.txt.gz | awk '$1=="f"{n++; s+=$2} END {printf "installed: %d files, %.2f GB\n", n, s/1e9}' | tee -a out/mount.txt
       - name: Boot iOS, open Safari, record processes
@@ -220,37 +230,7 @@ jobs:
             exit 0
           fi
           if [ "${{ inputs.app }}" = measure ]; then
-            # Keys of iOS's own keyboard (run 50423605021 bar-tip-closed.png, 1170x2532: rows y 1767 / 1930 / 2093,
-            # "." x 900 y 2255, go x 1058 y 2255). The address is pre-selected when the bar opens: typing replaces it.
-            typeurl() {
-              python3 - "$1" > "$RUNNER_TEMP/keys" <<'PYK'
-          import sys
-          rows = {"qwertyuiop": (1767, [68,183,298,412,527,642,757,872,987,1101]),
-                  "asdfghjkl": (1930, [125,240,355,470,585,699,814,929,1044]),
-                  "zxcvbnm": (2093, [240,355,470,585,699,814,929])}
-          pos = {".": (900, 2255)}
-          for keys, (y, xs) in rows.items():
-              for k, x in zip(keys, xs): pos[k] = (x, y)
-          out = []
-          for ch in sys.argv[1]:
-              x, y = pos[ch]; out += ["tap", "%.4f" % (x / 1170), "%.4f" % (y / 2532), "sleep", "0.3"]
-          out += ["tap", "%.4f" % (1058 / 1170), "%.4f" % (2255 / 2532)]
-          print(" ".join(out))
-          PYK
-              timeout 120 python3 idroid/tools/panel.py $(cat "$RUNNER_TEMP/keys") >/dev/null 2>&1 || echo "typing $1 failed"
-            }
-            timeout 40 python3 idroid/tools/panel.py tap 0.385 0.935 >/dev/null 2>&1; echo "measure: Safari at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
-            date +%s > out/t-safari
-            settle m-safari 45
-            timeout 40 python3 idroid/tools/panel.py tap 0.133 0.604 >/dev/null 2>&1; settle m-apple 45
-            first=1
-            for site in wikipedia.org youtube.com nytimes.com google.com; do
-              timeout 40 python3 idroid/tools/panel.py tap 0.5 0.93 >/dev/null 2>&1; settle "m-bar-$site" 6
-              if [ $first = 1 ]; then timeout 40 python3 idroid/tools/panel.py tap 0.5 0.943 >/dev/null 2>&1; settle "m-kbd-$site" 6; first=0; fi
-              typeurl "$site"; echo "measure: opened $site at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
-              settle "m-$site" 45
-              timeout 40 python3 idroid/tools/panel.py swipe 0.5 0.7 0.5 0.3 0.4 >/dev/null 2>&1; settle "m-$site-scrolled" 30
-            done
+            OMP_THREAD_LIMIT=1 python3 js/tools/safari_drive.py drive
             snap measure
             echo "done at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
             exit 0
@@ -273,24 +253,27 @@ jobs:
           # first-use keyboard tip sheet ("Continue", run 50390737963 bar-open.png x 585/1170, y 2387/2532)
           timeout 40 python3 idroid/tools/panel.py tap 0.5 0.943 >/dev/null 2>&1; settle bar-tip-closed 20
           echo "done at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+      - name: Collect cache-fill events before stopping the guest
+        if: always() && inputs.app == 'measure' && hashFiles('js-inodes.json') != ''
+        run: sudo python3 js/tools/safari_trace.py finish
       - name: Logs
         if: always()
         run: |
           docker logs idroid > out/docker.log 2>&1 || true
           docker stop -t 20 idroid >/dev/null 2>&1 || true
           ls -la out out/shots | tail -60
-      # measure: the deciding number (docs/lazy-download-research.md O1). Which pages of each file iOS loaded
-      # (mincore, before anything else reads the root), then exactly those bytes fetched again from Apple's IPSW by
-      # HTTP range through fwprep's own zip/AEA/APFS readers, counting every byte fetched
-      # (tools/fwprep/download_measure_test.go) -> out/download.txt, out/download-ranges.txt
-      - name: Download size if only used pages were fetched (measure)
+      - name: Retain UI and trace before pricing
+        uses: actions/upload-artifact@v4
         if: always() && inputs.app == 'measure'
+        with:
+          name: capture-${{ github.run_id }}-${{ github.run_attempt }}
+          path: out/
+          retention-days: 7
+      - name: Price completed phases against the original local IPSW
+        if: always() && inputs.app == 'measure' && hashFiles('out/phases.json') != ''
         run: |
-          [ -f out/t-boot ] || exit 0
-          (cd js/tools/fwprep && ./with-apfs.sh test -c -o "$GITHUB_WORKSPACE/dm.test" .)
-          sudo env JS_ROOT="$D/root" JS_T0="$(cat out/t-boot)" JS_IPSW_URL="$IPSW_URL" JS_OUT="$PWD/out" \
-            "$GITHUB_WORKSPACE/dm.test" -test.run '^TestDownloadMeasure$' -test.v -test.timeout 150m > out/download-run.log 2>&1 || true
-          tail -100 out/download-run.log
+          export JS_ROOT="$D/root" JS_T0="$(cat out/t-boot)" JS_LOCAL_IPSW="$D/firmware/fw.ipsw"
+          python3 js/tools/safari_price.py
       - name: Files iOS read (measure)
         if: always() && inputs.app == 'measure'
         run: |
