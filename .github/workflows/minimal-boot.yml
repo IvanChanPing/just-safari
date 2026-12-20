@@ -53,7 +53,7 @@ jobs:
               if item in have:
                   print("STOP repeat: " + why + " -> " + item); sys.exit()
               have.append(item); print(",".join(have)); print("ADDED " + item + "  (" + why + ")", file=sys.stderr); sys.exit()
-          m = re.search(r"addr (0x[0-9a-f]+)", log)
+          m = re.search(r"\b(?:addr|fault) (0x[0-9a-f]+)", log)
           if m:
               addr = int(m.group(1), 16)
               h = open(os.path.join(cache, "dyld_shared_cache_arm64e"), "rb").read(0x200)
