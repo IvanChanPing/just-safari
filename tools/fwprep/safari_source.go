@@ -4,6 +4,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,9 +17,10 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-// The first selective-install experiment runs on an empty ARM64 runner. Do not
+// Only the confirmed Safari setup uses this reader. Do not
 // follow redirects or accept an entire archive if the CDN ignores a Range.
-// The research ceiling is half the archive, independent of the phone's 1 GB limit.
+// Run 50619515767 transferred 3,896,979,774 bytes. Include retry reservations.
+const safariAttemptLimit = 3_900_000_000
 const safariURL = "https://updates.cdn-apple.com/2026FallFCS/c88fcdd7-5c0b-4f57-81f3-42fc081327fc/iPhone14,7_27.2.1_24B156_Restore.ipsw"
 const safariETag = "\"c3eb19e9c0b1b42876c5d5812f923fdf-1363\""
 
@@ -70,8 +72,8 @@ func (s *safariSource) ReadAt(buf []byte, off int64) (int, error) {
 		}
 		var last error
 		for attempt := 0; attempt < 3; attempt++ {
-			if s.reserved.Add(n) > ipswSize/2 {
-				return nil, fmt.Errorf("selective install exceeded research ceiling")
+			if s.reserved.Add(n) > safariAttemptLimit {
+				return nil, fmt.Errorf("3.90 GB range limit reached. Retry to reuse saved ranges")
 			}
 			data, err := s.fetch(off, n)
 			if err != nil {
@@ -117,18 +119,41 @@ func (s *safariSource) fetch(off, n int64) ([]byte, error) {
 	}
 	data := make([]byte, n)
 	got, err := io.ReadFull(res.Body, data)
-	s.received.Add(int64(got))
+	fmt.Printf("transfer %d\n", s.received.Add(int64(got)))
 	if err != nil {
 		return nil, err
 	}
 	return data, nil
 }
 
+// The table is a file selector only. Verify each segment through the existing
+// AEA reader regardless of membership. No external trace is needed at runtime.
+func safariProfile() (map[[16]byte]bool, error) {
+	raw, err := base64.StdEncoding.DecodeString(safariPathTable)
+	if err != nil || len(raw) != 8744*16 {
+		return nil, fmt.Errorf("invalid 24B156 profile")
+	}
+	paths := make(map[[16]byte]bool, len(raw)/16)
+	for len(raw) > 0 {
+		paths[[16]byte(raw[:16])] = true
+		raw = raw[16:]
+	}
+	if len(paths) != 8744 || !paths[safariPathID("sbin/launchd")] || !paths[safariPathID("usr/lib/dyld")] {
+		return nil, fmt.Errorf("incomplete 24B156 profile")
+	}
+	return paths, nil
+}
+
+func safariPathID(name string) [16]byte {
+	sum := sha256.Sum256([]byte(name))
+	return [16]byte(sum[:16])
+}
+
 // Keep the directory and symlink topology, complete staged applications, boot
 // tools, registration metadata and the observed files. The OS cache still uses
 // the normal whole-file rewriter. This experiment makes no missing-file fallback.
-func safariKeep(path string, observed map[string]bool) bool {
-	if observed[path] || filepath.Base(path) == "Info.plist" {
+func safariKeep(path string, observed map[[16]byte]bool) bool {
+	if observed[safariPathID(path)] || filepath.Base(path) == "Info.plist" {
 		return true
 	}
 	for _, prefix := range []string{"sbin/", "bin/", "private/etc/", "private/var/staged_system_apps/", "System/Library/xpc/", "System/Library/Filesystems/", "System/Library/LaunchDaemons/", "System/Library/CoreServices/SystemVersion", "System/Library/AppPlaceholders/", "Applications/SafariViewService.app/", "usr/lib/dyld"} {
