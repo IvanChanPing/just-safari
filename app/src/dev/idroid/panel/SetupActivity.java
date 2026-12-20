@@ -388,8 +388,8 @@ public final class SetupActivity extends Activity {
         next.setEnabled(ok);
     }
 
-    // 8.28 GB installed plus 3.90 GB of reusable ranges and space for staging and data.
-    private static final long SAFARI_SPACE = 16_000_000_000L;
+    // Run 50621148455 unpacked 7.98 GB. Allow 3.90 GB of ranges plus filesystem overhead.
+    private static final long SAFARI_SPACE = 13_000_000_000L;
 
     /** The device's memory as sold: what Android reports, rounded up to the nearest size sold. */
     private int soldMemory() {
