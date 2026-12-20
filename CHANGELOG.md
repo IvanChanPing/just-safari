@@ -31,3 +31,9 @@
 - CI build.yml: fwprep job runs the remote install against the real IPSW and checks the four kept files and Safari's staging.
 - Expected on the phone: setup finishes; iOS stops when launchd starts (its libraries are in the subcaches not kept); the
   app uploads ikernel.log. No disk image now (was made by newfs_apfs).
+
+## 2026-12-20 — keep the System/Cryptexes/OS link
+- Phone log (v0.11.0.33, OnePlus CPH2583): boot stopped before launchd with "fatal: cache dir .../root/System/Cryptexes/OS/
+  System/Library/Caches/com.apple.dyld: No such file or directory" (kernel/loader.cpp map_shared_cache). That path is a
+  34-byte link in the System volume; the remote install did not fetch it and install's last step deleted links.
+- Fix: remoteSystemKeep and the last-step keep list include System/Cryptexes/OS; CI checks the link reaches the cache.

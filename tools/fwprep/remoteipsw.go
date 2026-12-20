@@ -26,7 +26,9 @@ import (
 // The files a remote install fetches, by volume (paths in the image). Safari is a staged system
 // app: whichever of the two places the System volume has it in.
 var (
-	remoteSystemKeep  = []string{"usr/lib/dyld", "sbin/launchd", "private/var/staged_system_apps/MobileSafari.app", "Applications/MobileSafari.app"}
+	// System/Cryptexes/OS: the volume's link to the OS cryptex, where ikernel looks for the shared
+	// cache (kernel/loader.cpp shared_cache_dir); without it boot stops before launchd (phone 2026-12-20).
+	remoteSystemKeep  = []string{"usr/lib/dyld", "sbin/launchd", "System/Cryptexes/OS","private/var/staged_system_apps/MobileSafari.app", "Applications/MobileSafari.app"}
 	remoteCryptexKeep = []string{iosCacheDir + "/dyld_shared_cache_arm64e"}
 )
 

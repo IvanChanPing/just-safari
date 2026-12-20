@@ -178,3 +178,7 @@
   140 requests / 15,412,874 bytes in ~4 s; root 9.4 MB, 61 files (dyld 1,446,480; launchd 639,568; main cache 802,816;
   58 Safari files); Safari from private/var/staged_system_apps, staged as com.apple.mobilesafari. Release v0.11.0.33 (Latest).
   Phone run UNVERIFIED. NEXT: owner installs v0.11.0.33 -> read imelog just-safari-boot / just-safari-setup; then research B.
+- 2026-12-20 21:34Z PHONE v0.11.0.33: setup OK; boot died before launchd: "fatal: cache dir .../root/System/Cryptexes/OS/
+  System/Library/Caches/com.apple.dyld: No such file or directory" (loader.cpp:820-822; shared_cache_dir kDirs[0]).
+  System/Cryptexes/OS = 34-byte symlink (all-files.txt.gz). Fixed: keep the link (remote filter + last-step walk). Owner said Do.
+  Also asked: boot straight into Safari, no Home Screen -> researching (UNVERIFIED whether a UIKit app runs without SpringBoard).

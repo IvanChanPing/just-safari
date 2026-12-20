@@ -43,6 +43,9 @@ jobs:
           for f in usr/lib/dyld sbin/launchd private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e; do
             test -s "$R/root/$f" || { echo "::error::missing $f"; exit 1; }
           done
+          test -L "$R/root/System/Cryptexes/OS" && test -s "$R/root/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e" \
+            || { echo "::error::System/Cryptexes/OS link missing or does not reach the cache"; exit 1; }
+          ls -l "$R/root/System/Cryptexes/OS"
           grep -q 'private/var/containers/Bundle/Application/.*/MobileSafari.app/MobileSafari$' "$R/files.txt" || { echo "::error::Safari not staged"; exit 1; }
           du -sh "$R/root" "$R/fw"
   apk:
