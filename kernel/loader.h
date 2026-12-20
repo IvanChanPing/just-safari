@@ -30,6 +30,12 @@ const char* known_path(uint64_t dev, uint64_t ino);
 // volume's where the firmware has no cryptex).
 const char* shared_cache_dir();
 void map_shared_cache(const char* guest_dir);
+#ifdef SAFARI_PAGER
+// The pager trial maps one read-only file and services only its read faults.
+// The five-site workflow checks the frame count and bytes in pager.txt.
+void* map_linkedit(const char* path, uint64_t address, uint64_t size);
+bool linkedit_fault(uint64_t addr, const unsigned char* context, uint64_t remaining);
+#endif
 // Resets guest VM and prepares the shared cache for a fresh exec: when this process
 // inherited pristine read-only/RX shared cache mappings, keeps them intact and only
 // remaps the writable subcache data segments; otherwise performs a full vm::reset +
