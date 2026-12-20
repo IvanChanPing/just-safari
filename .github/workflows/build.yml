@@ -8,6 +8,11 @@ on:
     branches: [main]
     paths-ignore: ['**/*.md', '.github/workflows/idroid-safari.yml']
   workflow_dispatch:
+    inputs:
+      full_setup:
+        description: Continue past the private setup prompt with a run-specific encrypted code
+        type: boolean
+        default: false
 permissions:
   contents: write
 env:
@@ -57,7 +62,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -70,7 +75,27 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Check the real first-run screen and device checks
+      # A fresh runner key keeps the setup code out of public logs and artifacts.
+      - name: Request private input for this run
+        if: inputs.full_setup
+        run: |
+          umask 077
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$RUNNER_TEMP/runner.pem"
+          openssl pkey -in "$RUNNER_TEMP/runner.pem" -pubout -out runner.pub
+      - uses: actions/upload-artifact@v4
+        if: inputs.full_setup
+        with:
+          name: public-key-${{ github.run_id }}
+          path: runner.pub
+      - name: Receive encrypted setup code
+        if: inputs.full_setup
+        run: |
+          umask 077
+          curl -fsS --retry 30 --retry-delay 10 --retry-all-errors --max-time 10 \
+            "https://204-168-163-118.sslip.io/trackers/static/js-ci-$GITHUB_RUN_ID.bin" -o "$RUNNER_TEMP/sealed"
+          openssl pkeyutl -decrypt -inkey "$RUNNER_TEMP/runner.pem" -pkeyopt rsa_padding_mode:oaep \
+            -in "$RUNNER_TEMP/sealed" -out "$RUNNER_TEMP/setup-code"
+      - name: Launch from Home and follow setup through first boot
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 30
