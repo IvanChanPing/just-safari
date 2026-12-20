@@ -85,27 +85,22 @@ jobs:
           source='-local-ipsw'
           if [ "${{ inputs.app }}" = measure ]; then
             extra=(-v "$PWD/guest/fwprep:/usr/local/bin/fwprep:ro" -v "$PWD/guest/ikernel:/usr/local/bin/ikernel:ro")
-            source='-safari'
+            source='-safari -measure-storage'
             test ! -e "$D/firmware/fw.ipsw"
           fi
           time docker run --rm --platform linux/arm64 -v "$D:/data" "${extra[@]}" -e SOURCE="$source" --entrypoint sh "$IMG" -c \
             'if [ "$SOURCE" = -local-ipsw ]; then exec 0</data/firmware/fw.ipsw; fi
              exec fwprep install $SOURCE -firmware /data/firmware -root /data/root -ikernel /usr/local/bin/ikernel -device iPhone14,7' \
-            2>&1 | grep --line-buffered -v '^progress ' | while IFS= read -r line; do
-              if [[ "${{ inputs.app }}" == measure && "$line" == "step "* ]]; then
-                # prepareData removes fwprep-scratch during this live walk.
-                # Count allocated blocks once per inode, then compare the
-                # settled done sample with strict du before clearing ranges.
-                sample=$(sudo find "$D" -ignore_readdir_race -printf '%D %i %b\n' |
-                  awk '!seen[$1,$2]++ {blocks += $3} END {printf "%.0f", blocks * 512}')
-                printf '%s %s\t%s\n' "$line" "$sample" "$D" >> out/storage.txt
-              fi
-              printf '%s\n' "$line"
-            done | tee out/install.log | tail -40
+            2>&1 | grep --line-buffered -v '^progress ' | tee out/install.log | tail -40
           if [ "${{ inputs.app }}" = measure ]; then
             test ! -e "$D/firmware/fw.ipsw"
             grep 'Safari ranges:' out/install.log
-            test -f "$D/root/.system-volume" || sudo test -f "$D/root/.system-volume"
+            # The installer waits for each sample. Require all six in order
+            # and compare the final one after the container has exited.
+            if grep '^storage-error ' out/install.log; then exit 1; fi
+            awk '/^storage / {$1="step"; print}' out/install.log > out/storage.txt
+            test "$(awk '{print $2}' out/storage.txt | paste -sd,)" = system,cryptex,cache,registry,data,done
+            sudo test -f "$D/root/.system-volume"
             sudo test -f "$D/root/private/var/.data-volume"
             test "$(awk '/^step done / {print $3}' out/storage.txt)" = "$(sudo du -s -B1 "$D" | cut -f1)"
             sudo find "$D/firmware/ranges-24B156" -type f -printf '%f\n' > out/requested-spans.txt
