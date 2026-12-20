@@ -73,13 +73,18 @@ jobs:
           docker cp "$cid:/build/fwprep" "$PWD/guest/fwprep"
           docker rm "$cid"
           sha256sum guest/fwprep | tee -a out/machine.txt
+          docker build --target ikernel-builder -t js-kernel js
+          cid=$(docker create js-kernel /build/ikernel)
+          docker cp "$cid:/build/ikernel" "$PWD/guest/ikernel"
+          docker rm "$cid"
+          sha256sum guest/ikernel | tee -a out/machine.txt
       - name: Install (fwprep, inside iDroid's image)
         run: |
           set -o pipefail
           extra=()
           source='-local-ipsw'
           if [ "${{ inputs.app }}" = measure ]; then
-            extra=(-v "$PWD/guest/fwprep:/usr/local/bin/fwprep:ro")
+            extra=(-v "$PWD/guest/fwprep:/usr/local/bin/fwprep:ro" -v "$PWD/guest/ikernel:/usr/local/bin/ikernel:ro")
             source='-safari'
             test ! -e "$D/firmware/fw.ipsw"
           fi
@@ -257,7 +262,7 @@ jobs:
           }
           extra=()
           if [ "${{ inputs.app }}" = measure ]; then
-            extra=(-v "$PWD/guest/fwprep:/usr/local/bin/fwprep:ro")
+            extra=(-v "$PWD/guest/fwprep:/usr/local/bin/fwprep:ro" -v "$PWD/guest/ikernel:/usr/local/bin/ikernel:ro")
           fi
           docker run -d --name idroid --platform linux/arm64 --security-opt seccomp=unconfined "${extra[@]}" \
             -p 127.0.0.1:27042:27042 -p 127.0.0.1:8080:8080 -v "$D:/data" -v "$PWD/guest/idroid-dns:/opt/idroid/guest/idroid-dns:ro" "$IMG"
@@ -352,6 +357,7 @@ jobs:
           test ! -e "$D/firmware/fw.ipsw"
           jq -e 'map(.Stage) == ["home","settled","safari","apple","wikipedia.org","youtube.com","nytimes.com","google.com"]' out/phases.json
           jq -es 'last[1] == "complete"' out/checks.jsonl
+          grep -F 'ikernel: software surface RAM ready' out/docker.log
       - name: Files iOS read (measure)
         if: always() && inputs.app == 'measure'
         run: |
