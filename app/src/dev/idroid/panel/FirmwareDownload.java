@@ -51,6 +51,11 @@ final class FirmwareDownload {
         return Device.current(c).downloadTotal();
     }
 
+    /** Check the full setup plan, even when resuming. Partial files cannot reset the budget. */
+    static boolean withinSetupBudget(Device device) {
+        return device.downloadTotal() < 1_000_000_000L;
+    }
+
     enum Phase { IDLE, CONNECTING, DOWNLOADING, WAITING, VERIFYING, PAUSED, DONE, FAILED }
 
     /** What the guide and the notification show; written by the download's thread. */
@@ -244,6 +249,13 @@ final class FirmwareDownload {
         status.noSpace = false;
         status.speed = 0;
         status.done = have(context);
+        // Enforce before opening a network connection, including service restarts.
+        // Completed firmware and the local descriptor path bypass run() entirely.
+        if (!withinSetupBudget(device)) {
+            status.error = context.getString(R.string.js_download_blocked);
+            status.phase = Phase.FAILED;
+            return;
+        }
         int wait = 2;
         while (true) {
             status.phase = Phase.CONNECTING;
