@@ -154,12 +154,14 @@ void map_cache_file(const char* host_path, bool first) {
     // dyld_hw_tpro in apple[]).
     void* r;
 #ifdef SAFARI_PAGER
-    // The pager workflow retains only a header here. Reject layouts that
-    // would need reset_and_map_shared_cache to reopen writable file data.
-    if (std::string_view(host_path).ends_with(".dyldlinkedit")) {
-      if (first || mcount != 1 || cm.file_off || cm.init_prot != 1 || (cm.max_prot & 2))
+    // Keep preceding mappings intact. CI checks the final LINKEDIT offset
+    // against the retained prefix before this mapping can be accessed.
+    if (std::string_view(host_path).ends_with(".dyldlinkedit") && i + 1 == mcount) {
+      struct stat prefix{};
+      if (first || fstat(fd, &prefix) || static_cast<uint64_t>(prefix.st_size) != cm.file_off ||
+          cm.init_prot != 1 || (cm.max_prot & 2))
         fatal("safari-pager error unsupported mapping");
-      r = map_linkedit(host_path, cm.addr, cm.size);
+      r = map_linkedit(host_path, cm.addr, cm.size, cm.file_off);
     } else
 #endif
     {
