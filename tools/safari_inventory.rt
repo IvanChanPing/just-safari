@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#![dialect(Rust)]
+
+// Process one measurement per invocation. The adapter only decodes containers
+// and escapes names. Rows are tab separated. Match the current exec at delivery
+// because a guest PID can switch from xpcproxy to its real service.
+use std::collections::{HashMap, HashSet};
+use std::io;
+
+fn category(path: &str) -> &'static str {
+    if path.contains("dyld_shared_cache") { "Shared libraries" }
+    else if path.contains("/Fonts/") || path.contains("/FontServices.framework/") { "Fonts and font services" }
+    else if path.contains("/MobileSafari.app/") { "Safari bundle" }
+    else if path.starts_with(".ikernel-shm/") { "Shared memory" }
+    else if path.contains("/PreinstalledAssetsV2/") { "Preinstalled assets" }
+    else if path.contains(".appex/") { "Extensions" }
+    else if path.contains("/PrivateFrameworks/") { "Private frameworks" }
+    else if path.contains("/Frameworks/") { "Public frameworks" }
+    else if path.contains("/diagnostics/") { "Diagnostics" }
+    else if path.contains("/Containers/") { "Containers" }
+    else if path.contains("/Caches/") { "Caches" }
+    else if path.starts_with("root/private/var/") { "Other variable data" }
+    else if path.starts_with("root/Applications/") { "System apps" }
+    else if path.starts_with("root/usr/") { "System utilities and data" }
+    else if path.starts_with("root/System/") { "Other system" }
+    else { "Other" }
+}
+
+fn number(text: &str) -> u64 {
+    text.parse::<u64>().expect("invalid unsigned measurement")
+}
+
+fn main() {
+    let mut names = HashMap::<String, String>::new();
+    let mut launched = HashSet::<String>::new();
+    let mut contacts = HashSet::<String>::new();
+    let mut seen = HashSet::<String>::new();
+    let mut phase = HashMap::<String, String>::new();
+    let mut previous = HashSet::<String>::new();
+    let mut totals = HashMap::<String, u64>::new();
+    let mut pre = 0u64;
+    let mut post = 0u64;
+    let mut ranges = 0u64;
+    let mut apk = 0u64;
+    let mut edges = 0u64;
+    let mut files = 0u64;
+    let mut entries = 0u64;
+    let mut unknown = 0u64;
+    let mut jobs = 0u64;
+    let mut done = false;
+    for row in io::stdin().lines() {
+        let line = row.expect("input error");
+        let f: Vec<&str> = line.split('\t').collect();
+        match f[0] {
+            "exec" => {
+                names.insert(f[1].to_owned(), f[3].to_owned());
+                launched.insert(f[3].to_owned());
+                println!("{}", line);
+            }
+            "edge" => {
+                let left = names.get(f[2]).expect("unmapped sender").as_str();
+                let right = names.get(f[3]).expect("unmapped receiver").as_str();
+                if left == "MobileSafari" { contacts.insert(right.to_owned()); }
+                if right == "MobileSafari" { contacts.insert(left.to_owned()); }
+                println!("{}\t{}\t{}", line, left, right);
+                edges += 1;
+            }
+            "job" => {
+                let exe = if f[6].is_empty() { f[4] } else { f[6] };
+                println!("{}\t{}", line, launched.contains(exe));
+                jobs += 1;
+            }
+            "fill" => {
+                if !phase.contains_key(f[2]) {
+                    phase.insert(f[2].to_owned(), f[1].to_owned());
+                }
+                println!("{}", line);
+            }
+            "pre" | "post" => {
+                let path = f[6];
+                let key = format!("{}:{}:{}", f[0], f[1], f[2]);
+                let bytes = if seen.insert(key) { number(f[3]) * 512 } else { 0 };
+                let group = category(path);
+                let label = format!("{} {}", f[0], group);
+                let before = totals.get(&label).copied().unwrap_or(0);
+                totals.insert(label, before + bytes);
+                let mut first = "";
+                if let Some(value) = phase.get(path) { first = value.as_str(); }
+                let existed = f[0] == "pre" || previous.contains(path);
+                if f[0] == "pre" {
+                    pre += bytes;
+                    previous.insert(path.to_owned());
+                } else {
+                    post += bytes;
+                    entries += 1;
+                    if f[5] == "f" {
+                        files += 1;
+                        if first.is_empty() { unknown += 1; }
+                    }
+                }
+                println!("{}\t{}\t{}\t{}\t{}", line, bytes, group, first, existed);
+            }
+            "range" => {
+                ranges += number(f[2]);
+                println!("{}", line);
+            }
+            "apk" => {
+                apk += number(f[1]);
+                println!("{}\t{}", line, category(f[3]));
+            }
+            "check" => {
+                assert!(pre == number(f[1]) && post == number(f[2]));
+                assert!(apk <= number(f[3]) && edges > 0 && !contacts.is_empty());
+                println!("summary\tAPK bytes\t{}", f[3]);
+                println!("summary\tAPK metadata and signature bytes\t{}", number(f[3]) - apk);
+                println!("summary\tReceived bytes including retries\t{}", f[4]);
+                println!("summary\tUnique range bytes\t{}", ranges);
+                println!("summary\tBefore boot bytes\t{}", pre);
+                println!("summary\tAfter browsing bytes\t{}", post);
+                println!("summary\tAfter browsing paths\t{}", entries);
+                println!("summary\tAfter browsing regular files\t{}", files);
+                println!("summary\tFiles without matching cache fill\t{}", unknown);
+                println!("summary\tLaunch table rows\t{}", jobs);
+                println!("summary\tDistinct executable names\t{}", launched.len());
+                println!("summary\tDirect Safari contacts\t{}", contacts.len());
+                println!("summary\tDelivery records\t{}", edges);
+                for name in &contacts { println!("contact\t{}", name); }
+                for (key, value) in &totals { println!("category\t{}\t{}", key, value); }
+                done = true;
+            }
+            _ => panic!("unexpected inventory record"),
+        }
+    }
+    assert!(done);
+}
