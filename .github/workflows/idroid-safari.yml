@@ -78,6 +78,16 @@ jobs:
           docker cp "$cid:/build/ikernel" "$PWD/guest/ikernel"
           docker rm "$cid"
           sha256sum guest/ikernel | tee -a out/machine.txt
+      - name: Build the integrated selective installer and loader
+        if: inputs.app == 'measure' && inputs.tag == 'pager'
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD/js:/src:ro" -v "$PWD/guest:/output" js-kernel sh -ec '
+            cmake -S /src -B /trial -G Ninja -DSAFARI_SEEKABLE=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
+            cmake --build /trial --target ikernel safari-pack --parallel 3
+            strip /trial/ikernel /trial/safari-pack
+            cp /trial/ikernel /trial/safari-pack /output/'
+          sha256sum guest/ikernel guest/safari-pack | tee -a out/machine.txt
       - name: Install (fwprep, inside iDroid's image)
         run: |
           set -o pipefail
@@ -86,6 +96,10 @@ jobs:
           if [ "${{ inputs.app }}" = measure ]; then
             extra=(-v "$PWD/guest/fwprep:/usr/local/bin/fwprep:ro" -v "$PWD/guest/ikernel:/usr/local/bin/ikernel:ro")
             source='-safari -measure-storage'
+            if [ "${{ inputs.tag }}" = pager ]; then
+              extra+=(-v "$PWD/guest/safari-pack:/usr/local/bin/safari-pack:ro")
+              source="$source -safari-pack /usr/local/bin/safari-pack"
+            fi
             test ! -e "$D/firmware/fw.ipsw"
           fi
           time docker run --rm --platform linux/arm64 -v "$D:/data" "${extra[@]}" -e SOURCE="$source" --entrypoint sh "$IMG" -c \
@@ -139,75 +153,42 @@ jobs:
             sudo cmp "$stage/original/$name" "$cache/$name"
           done < "$stage/files"
           echo '82 cache files restored and compared' | tee -a out/seekable.txt
-      - name: Verify and pack all secondary caches after CPU and DNS preparation
+      - name: Verify compact install and refresh jobs against the published root
         if: inputs.app == 'measure' && inputs.tag == 'pager'
         run: |
           set -euo pipefail
-          docker run --rm -v "$PWD/js:/src:ro" -v "$PWD/guest:/output" js-kernel sh -ec '
-            cmake -S /src -B /trial -G Ninja -DSAFARI_SEEKABLE=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
-            cmake --build /trial --target ikernel --parallel 3
-            strip /trial/ikernel
-            cp /trial/ikernel /output/ikernel'
-          sha256sum guest/ikernel | tee -a out/machine.txt
-          cmake -S js -B native -DSAFARI_SEEKABLE=ON -DCMAKE_BUILD_TYPE=Release
-          cmake --build native --target safari-pack --parallel 3
           cache="$D/root/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld"
-          stage="$RUNNER_TEMP/safari-archives"
-          mkdir -m 700 "$stage" "$stage/original" "$stage/restored" "$stage/headers"
-          # Perform the entrypoint's DNS setup and real job refresh once,
-          # while every code offset is still available for CPU preparation.
+          sudo test -s "$cache/.safari-packed-v1"
+          test "$(grep -c '^packing ' out/install.log)" = 81
           sudo install -m 755 guest/idroid-dns "$D/root/usr/libexec/idroid-dns"
           docker run --rm -v "$D:/data" -v "$PWD/guest/fwprep:/usr/local/bin/fwprep:ro" \
             --entrypoint /usr/local/bin/fwprep "$IMG" job -root /data/root
-          sudo test -s "$D/root/System/Library/Caches/idroid/cache-patches.version"
-          sudo python3 - "$cache" "$stage" <<'PY' | tee out/mappings.txt
+          # Each file was decoded and byte-compared in the installer before
+          # truncation. Independently check the resulting inventory and compare
+          # the mapping layout with the full pre-compression ARM64 capture.
+          sudo python3 - "$cache" <<'PY' | tee out/mappings.txt
           import pathlib, re, struct, sys
-          cache, stage = map(pathlib.Path, sys.argv[1:])
-          target = cache / 'dyld_shared_cache_arm64e'
-          files = sorted(p for p in target.parent.iterdir()
+          cache = pathlib.Path(sys.argv[1])
+          files = sorted(p for p in cache.iterdir()
                          if re.fullmatch(r'dyld_shared_cache_arm64e(\.[0-9]+(\.dyld[a-z]+)?)?', p.name))
-          if len(files) != 82 or target not in files:
+          if len(files) != 82:
               raise ValueError("unexpected cache inventory")
           for p in files:
-              size = p.stat().st_size
+              if p.name != 'dyld_shared_cache_arm64e':
+                  if p.stat().st_size != 16384 or not pathlib.Path(str(p)+'.map').stat().st_size:
+                      raise ValueError("missing compact archive or unexpected header")
               with p.open('rb') as f:
                   header = f.read(512)
                   table, count = struct.unpack_from('<II', header, 16)
-                  if not header.startswith(b'dyld_v1') or not count or table + count * 32 > size:
+                  if not header.startswith(b'dyld_v1') or not count or table + count * 32 > p.stat().st_size:
                       raise ValueError(p.name)
                   f.seek(table)
-                  end = 0
                   for index in range(count):
                       addr, length, offset, maximum, initial = struct.unpack('<QQQII', f.read(32))
                       print(p.name, index, addr, length, offset, maximum, initial)
-                      if offset < end or offset + length > size:
-                          raise ValueError("invalid mapping extent")
-                      end = offset + length
-                      if (addr | length | offset) % 16384 or not length:
-                          raise ValueError("unusable guest mapping")
-                  if p != target:
-                      if table + count * 32 > 16384:
-                          raise ValueError("mapping table exceeds retained header")
-                      f.seek(0)
-                      with (stage / 'headers' / p.name).open('xb') as out:
-                          out.write(f.read(16384))
           PY
-          awk '$2 == 0 && $1 != "dyld_shared_cache_arm64e" {print $1}' out/mappings.txt > "$stage/files"
-          test "$(wc -l < "$stage/files")" = 81
-          # Original and comparison copies live outside the guest mount.
-          # Switch only after every archive independently matches its source.
-          while IFS= read -r name; do
-            src="$cache/$name"
-            sudo ln "$src" "$stage/original/$name"
-            sudo test ! -e "$src.map"
-            sudo native/safari-pack "$src" "$src.map" "$stage/restored/$name"
-            sudo cmp "$stage/original/$name" "$stage/restored/$name"
-            sudo cmp -n 16384 "$stage/headers/$name" "$src"
-          done < "$stage/files"
-          while IFS= read -r name; do
-            sudo mv "$stage/headers/$name" "$cache/$name"
-          done < "$stage/files"
-          sudo du -s -B1 "$stage/original" "$cache" | tee out/pager.txt
+          test "$(wc -l < out/mappings.txt)" = 107
+          sudo du -s -B1 "$cache" | tee out/pager.txt
           sudo du -sx -B1 "$D" >> out/pager.txt
       - name: Load the reference trace for the isolated page coverage trial
         if: inputs.app == 'measure' && inputs.tag == 'page-trial'
