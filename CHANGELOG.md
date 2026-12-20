@@ -1,5 +1,8 @@
 # Changelog — Just Safari
 
+## 2026-12-20 11:48 UTC — selective setup v2
+- Stage only MobileSafari from removable apps during selective setup. Require that exact list in ARM64 CI.
+
 ## 2026-12-20 11:46 UTC — selective setup v1
 - Use the phone profile from run 50617894993 in fwprep and ARM64 CI. Bundle path hashes only.
 - Add an explicit Android setup choice for selected Apple ranges with a 3.90 GB per-attempt limit,
