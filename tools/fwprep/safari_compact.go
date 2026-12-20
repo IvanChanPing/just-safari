@@ -10,59 +10,146 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+
+	apfs "github.com/blacktop/go-apfs"
 )
 
 const packedMarker = ".safari-packed-v1"
 const cacheMain = "dyld_shared_cache_arm64e"
 
-// Compact only a new, unpublished phone root. CPU overlays must be checked
-// against the full prepared files first. The installer publishes completion
-// only after all compressed frames compare equal and the directory is synced.
-func packSafari(root, dir, helper string) error {
-	if !filepath.IsAbs(helper) {
-		return fmt.Errorf("absolute Safari packer path required")
+// One ordered OS cryptex extraction. Keep the primary file intact for dyld.
+// Hold the CPU patch targets until saveRestoreFiles verifies them together.
+// Every other library is compressed and compared before the next is opened.
+type safariStream struct {
+	helper    string
+	host      Options
+	sample    func(string)
+	selected  bool
+	overlays  bool
+	processed int
+	pending   []string
+}
+
+const safariSubcaches = 81 // Pinned phone layout, ARM64 run 50643472206.
+
+// Sorting applies only to the cache directory. One extraction worker consumes
+// the ordered entries so the UUID controls patch selection even on retries.
+func (s *safariStream) options(root, dir string) extractOptions {
+	cache := filepath.Join(root, dir)
+	filter := installEntries(false, dir)
+	targets := make(map[string]bool)
+	for _, p := range codePatches {
+		if p.cpuSubcache != "" {
+			targets[cacheMain+p.cpuSubcache] = true
+		}
 	}
-	if err := refreshCachePatches(root); err != nil {
+	order := func(name string) int {
+		if name == cacheMain {
+			return 0
+		}
+		if targets[name] {
+			return 1
+		}
+		return 2
+	}
+	return extractOptions{
+		serial: true,
+		filter: func(rel string, entries []apfs.Entry) []apfs.Entry {
+			entries = filter(rel, entries)
+			if rel == dir {
+				slices.SortStableFunc(entries, func(a, b apfs.Entry) int {
+					return order(a.Name) - order(b.Name)
+				})
+			}
+			return entries
+		},
+		afterWrite: func(path string) error {
+			name := filepath.Base(path)
+			if filepath.Dir(path) != cache || !cacheFileName.MatchString(name) {
+				return nil
+			}
+			if name == cacheMain {
+				data, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				if len(data) < 0x68 || fmt.Sprintf("%x", data[0x58:0x68]) != phoneCacheUUID {
+					return fmt.Errorf("unexpected Safari cache identity")
+				}
+				selectCodePatches(cache)
+				s.selected = true
+				return prepareCacheFile(path, s.host, true)
+			}
+			if !s.selected || !filepath.IsAbs(s.helper) {
+				return fmt.Errorf("Safari cache preparation is incomplete")
+			}
+			if err := prepareCacheFile(path, s.host, true); err != nil {
+				return err
+			}
+			if !targets[name] {
+				if !s.overlays {
+					return fmt.Errorf("missing Safari CPU patch targets")
+				}
+				return s.pack(path)
+			}
+			s.pending = append(s.pending, path)
+			if len(s.pending) == len(targets) {
+				if err := saveRestoreFiles(cache); err != nil {
+					return err
+				}
+				s.overlays = true
+				for _, held := range s.pending {
+					if err := s.pack(held); err != nil {
+						return err
+					}
+				}
+				s.pending = nil
+			}
+			return nil
+		},
+	}
+}
+
+// The helper verifies every decoded frame before it publishes the archive.
+// CI samples this high-water point with writes stopped and both files present.
+func (s *safariStream) pack(path string) error {
+	fmt.Printf("packing %d %d\n", s.processed+1, safariSubcaches)
+	cmd := exec.Command(s.helper, path, path+".map")
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("verify %s: %w", filepath.Base(path), err)
+	}
+	s.sample(fmt.Sprintf("pack-%d", s.processed+1))
+	if err := retainSafariHeader(path); err != nil {
 		return err
 	}
-	if err := refreshSoftPacga(root, pacgaByCore); err != nil {
+	s.processed++
+	return nil
+}
+
+// Publish only after all workers joined. HostOptions already enabled the
+// per-core rewrite in prepareCacheFile. Match the loader's version stamps
+// without asking patchCache to read shortened headers a second time.
+func (s *safariStream) finish(root, dir string) error {
+	if !s.selected || !s.overlays || s.processed != safariSubcaches {
+		return fmt.Errorf("incomplete Safari cache, verified %d files", s.processed)
+	}
+	stamps := filepath.Join(root, "System/Library/Caches/idroid")
+	if err := os.MkdirAll(stamps, 0o755); err != nil {
 		return err
 	}
-	if err := saveCPUOverlay(dir); err != nil {
+	if err := writeFileAtomic(filepath.Join(stamps, "cache-patches.version"), []byte(phoneCachePatchVersion)); err != nil {
 		return err
+	}
+	if s.host.SoftPacga {
+		if err := writeFileAtomic(filepath.Join(stamps, "soft-pacga.version"), []byte(softPacgaVersion)); err != nil {
+			return err
+		}
 	}
 	stamp, err := safariOverlayStamp(dir)
 	if err != nil {
 		return err
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return err
-	}
-	var files []string
-	for _, e := range entries {
-		if e.Name() != cacheMain && cacheFileName.MatchString(e.Name()) {
-			if !e.Type().IsRegular() {
-				return fmt.Errorf("invalid subcache %s", e.Name())
-			}
-			files = append(files, filepath.Join(dir, e.Name()))
-		}
-	}
-	// The pinned 24B156 inventory in ARM64 run 50641018151 has 81
-	// secondary files. Never mark a partial extraction as bootable.
-	if len(files) != 81 {
-		return fmt.Errorf("unexpected Safari subcache count %d", len(files))
-	}
-	for i, path := range files {
-		fmt.Printf("packing %d %d\n", i+1, len(files))
-		cmd := exec.Command(helper, path, path+".map")
-		cmd.Stderr = os.Stderr
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("verify %s: %w", filepath.Base(path), err)
-		}
-		if err := retainSafariHeader(path); err != nil {
-			return err
-		}
 	}
 	if err := writeFileAtomic(filepath.Join(dir, packedMarker), stamp); err != nil {
 		return err
