@@ -17,10 +17,11 @@ def adb(*args):
     return subprocess.check_output(["adb", *args], timeout=60)
 
 
-def screen(label, required, forbidden=(), launcher=False, ready=None):
+def screen(label, required, forbidden=(), launcher=False, ready=None, scroll=False):
     """Require two matching views, saving the actual screen and hierarchy."""
     deadline = time.monotonic() + WINDOW
     previous = None
+    swiped = set()
     while time.monotonic() < deadline:
         dump = adb("shell", "uiautomator", "dump", "/sdcard/welcome.xml")
         if b"dumped" not in dump.lower():
@@ -31,6 +32,17 @@ def screen(label, required, forbidden=(), launcher=False, ready=None):
                  if launcher or n.get("package") == PACKAGE]
         words = [n.get("text", "") + " " + n.get("content-desc", "") for n in nodes]
         visible = " ".join(words)
+        # A long GPU refusal can push the CPU link beyond the viewport.
+        # Swipe inside the report, never the navigation bar. Stop at unchanged content.
+        if scroll and words == previous and ready and not ready(nodes) and tuple(words) not in swiped:
+            area = next((n for n in nodes if n.get("scrollable") == "true"), None)
+            if area is not None:
+                swiped.add(tuple(words))
+                l, t, r, b = map(int, re.findall(r"\d+", area.get("bounds")))
+                x = str((l + r) // 2)
+                adb("shell", "input", "swipe", x, str(b - (b-t)//8), x, str(t + (b-t)//8), "450")
+                previous = None
+                continue
         if (all(s.casefold() in visible.casefold() for s in required) and words and words == previous
                 and (ready is None or ready(nodes))):
             (OUT / (label + ".png")).write_bytes(adb("exec-out", "screencap", "-p"))
@@ -129,7 +141,7 @@ try:
     tap(screen("expanded", expected + ["iPadOS", "Local IPSW required"], old), "Hide other systems")
     tap(screen("collapsed", expected, old + ["iPadOS"]), "Set up Safari")
     tap(screen("device", ["This device", "Processor"]), "Next")
-    graphics = screen("graphics", ["Graphics"], ready=lambda ns:
+    graphics = screen("graphics", ["Graphics"], scroll=True, ready=lambda ns:
                       enabled(ns, "Next") or enabled(ns, "Use CPU rendering anyway"))
     if not enabled(graphics, "Next"):
         tap(graphics, "Use CPU rendering anyway")
