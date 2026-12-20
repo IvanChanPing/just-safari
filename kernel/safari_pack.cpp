@@ -109,10 +109,13 @@ void publish(const std::string& tmp, const std::string& dest) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 4) stop("expected SOURCE ARCHIVE RESTORED in separate private directories");
+  // Two arguments verify each block in memory before fwprep shortens
+  // the staged subcache. The offline comparison mode also writes a copy.
+  if (argc != 3 && argc != 4) stop("expected SOURCE ARCHIVE [RESTORED]");
   umask(0077);
-  const std::string archive = argv[2], restored = argv[3];
-  if (archive.empty() || restored.empty() || archive.front() != '/' || restored.front() != '/') stop("absolute output paths required");
+  const std::string archive = argv[2], restored = argc == 4 ? argv[3] : "";
+  if (archive.empty() || archive.front() != '/' ||
+      (argc == 4 && (restored.empty() || restored.front() != '/'))) stop("absolute output paths required");
   auto input = open_file(argv[1], "rb");
   struct stat st{};
   if (fstat(fileno(input.get()), &st) || !S_ISREG(st.st_mode) || st.st_size <= 0) stop("bad source");
@@ -125,6 +128,11 @@ int main(int argc, char** argv) {
     finish(output);
   }
   auto compressed = open_file(path, "rb");
+  if (argc == 3) {
+    verify(input.get(), compressed.get(), nullptr, st.st_size);
+    if (create) publish(path, archive);
+    return 0;
+  }
   auto copy = open_file(restored + suffix, "wbx");
   verify(input.get(), compressed.get(), copy.get(), st.st_size);
   if (fchmod(fileno(copy.get()), st.st_mode & 0777)) stop("cannot preserve permissions");
