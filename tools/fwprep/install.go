@@ -333,7 +333,7 @@ func install(args []string) error {
 			os.Remove(img(name) + ".key")
 		}
 	}
-	filepath.Walk(*root, func(p string, i os.FileInfo, e error) error { if e == nil && !i.IsDir() && !strings.HasSuffix(p, "/usr/lib/dyld") && !strings.HasSuffix(p, "/com.apple.dyld/dyld_shared_cache_arm64e") && !strings.Contains(p, "/MobileSafari.app/") { os.Remove(p) }; return nil }) // Just Safari (owner order 2026-12-20): keep only Safari.app, dyld and the main shared-cache file; delete every other file
+	filepath.Walk(*root, func(p string, i os.FileInfo, e error) error { if e == nil && !i.IsDir() && !strings.HasSuffix(p, "/usr/lib/dyld") && !strings.HasSuffix(p, "/sbin/launchd") &&!strings.HasSuffix(p, "/com.apple.dyld/dyld_shared_cache_arm64e") && !strings.Contains(p, "/MobileSafari.app/") { os.Remove(p) }; return nil }) // Just Safari (owner order 2026-12-20): keep only Safari.app, dyld, sbin/launchd and the main shared-cache file; delete every other file
 	step("done")
 	return nil
 }
