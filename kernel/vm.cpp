@@ -20,6 +20,9 @@
 #include "commpage.h"
 #include "identity.h"
 #include "lock.h"
+#ifdef SAFARI_PAGER
+#include "loader.h"
+#endif
 #include "log.h"
 #include "maps_reader.h"
 #include "memobj.h"
@@ -243,6 +246,11 @@ void set_ro_cache_ranges(const Range* ranges, int nranges) {
 }
 
 void note_ro_cache_write(uint64_t addr, uint64_t len) {
+#ifdef SAFARI_PAGER
+  // Hand affected frames to the VM before unmap, overwrite or a code patch.
+  // Never service stale cache faults after the guest takes ownership.
+  if (len && !loader::prepare_packed(addr, len)) fatal("safari-pager error preparing VM change");
+#endif
   if (overlaps_ro_cache(addr, len)) g_ro_dirty.store(true, std::memory_order_relaxed);
 }
 
@@ -581,6 +589,11 @@ int protect(uint64_t a, uint64_t size, int prot) {
   if (!len) return 0;
   if (!range_in_guest(addr, len)) return 1;
   const bool ro_hit = overlaps_ro_cache(addr, len);
+#ifdef SAFARI_PAGER
+  // Even a read-only mprotect can expose an unfilled frame. Writes pass
+  // through note_ro_cache_write below. Preserve the guest's final protection.
+  if (!(prot & PROT_WRITE) && ro_hit && !loader::prepare_packed(addr, len)) return 2;
+#endif
   if (prot & PROT_WRITE) note_ro_cache_write(addr, len);
   const bool check_exec_ro = ro_hit && (prot & PROT_WRITE) && !(prot & PROT_EXEC) && len <= (4ull << 20);
   memobj::Region cur_reg{};
@@ -625,6 +638,10 @@ int deallocate(uint64_t a, uint64_t size) {
 bool write_code(uint64_t addr, const void* bytes, size_t n, bool cache_kept) {
   uint64_t page = round_down(addr), len = round_up(addr + n) - page;
   memobj::prepare_write(page, len);
+#ifdef SAFARI_PAGER
+  // Kept instruction patches bypass dirty tracking but still need original bytes.
+  if (cache_kept && !loader::prepare_packed(page, len)) return false;
+#endif
   if (!cache_kept) note_ro_cache_write(page, len);
   void* at = reinterpret_cast<void*>(page);
   if (mprotect(at, len, PROT_READ | PROT_WRITE | PROT_EXEC) == 0) {
