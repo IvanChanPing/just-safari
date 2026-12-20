@@ -193,6 +193,14 @@ jobs:
               back = plistlib.load(open(p, "rb"))
               print("written; read back:", {k: len(v) for k, v in back.items() if isinstance(v, dict)})
           PY
+      - name: Account for allocated blocks before boot
+        if: inputs.app == 'measure' && inputs.tag == 'allocation'
+        run: |
+          set -o pipefail
+          # Include directories and the sibling sparse disk. NUL separates records.
+          sync
+          sudo find "$D" -xdev -printf '%D %i %b %s %y %P\0' | gzip > out/pre.blocks.gz
+          sudo du -sx -B1 "$D" > out/pre.bytes
       # measure: which of the installed files iOS actually reads. Every file's access time is set to 0 (so the kernel's
       # relatime rule updates it on the next read, mmap included); after the session, files with atime >= the boot time
       # were read. all-files.txt.gz has every installed file's size, so the plan can price any set without a new install.
@@ -309,6 +317,28 @@ jobs:
           docker logs idroid > out/docker.log 2>&1 || true
           docker stop -t 20 idroid >/dev/null 2>&1 || true
           ls -la out out/shots | tail -60
+      - name: Account for allocated blocks after shutdown
+        if: always() && inputs.app == 'measure' && inputs.tag == 'allocation' && hashFiles('out/pre.bytes') != ''
+        run: |
+          set -o pipefail
+          # Same fields and filesystem boundary as before boot. No file contents.
+          sync
+          sudo find "$D" -xdev -printf '%D %i %b %s %y %P\0' | gzip > out/post.blocks.gz
+          sudo du -sx -B1 "$D" > out/post.bytes
+          python3 - <<'PY'
+          import gzip, pathlib
+          for phase in ("pre", "post"):
+              blocks = {}
+              for row in gzip.open(f"out/{phase}.blocks.gz", "rb").read().split(b"\0"):
+                  if row:
+                      device, inode, count, size, kind, path = row.split(b" ", 5)
+                      blocks[device, inode] = int(count)
+              total = sum(blocks.values()) * 512
+              expected = int(pathlib.Path(f"out/{phase}.bytes").read_text().split()[0])
+              print(phase, len(blocks), total, expected)
+              if total != expected:
+                  raise ValueError("allocation inventory differs from du")
+          PY
       - name: Retain UI and trace before pricing
         uses: actions/upload-artifact@v4
         if: always() && inputs.app == 'measure'
