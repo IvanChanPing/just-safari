@@ -134,7 +134,7 @@ func install(args []string) error {
 	root := fl.String("root", "", "the root to make")
 	ikernel := fl.String("ikernel", "", "ikernel, which runs the firmware's newfs_apfs for the disk")
 	local := fl.Bool("local-ipsw", false, "read a seekable IPSW on stdin or a passed descriptor")
-	profile := fl.String("safari-profile", "", "retrieve Safari files by HTTP range from the pinned phone IPSW")
+	selective := fl.Bool("safari", false, "retrieve Safari files by HTTP range from the pinned phone IPSW")
 	socket := fl.String("local-ipsw-socket", "", "private Unix socket for IPSW descriptor")
 	keep := fl.Bool("keep", false, "keep the images afterwards")
 	device := fl.String("device", phoneDevice, "the device the firmware is for")
@@ -148,23 +148,15 @@ func install(args []string) error {
 	}
 	img := func(name string) string { return filepath.Join(*firmware, name) }
 	open := func(name string) (*image, error) { return openImage(img(name)) }
-	var observed map[string]bool
-	if *profile != "" {
+	var observed map[[16]byte]bool
+	if *selective {
 		if *device != phoneDevice || *local || *socket != "" {
 			return fmt.Errorf("selective setup requires the phone and no local source")
 		}
-		paths, err := os.ReadFile(*profile)
+		var err error
+		observed, err = safariProfile()
 		if err != nil {
 			return err
-		}
-		observed = make(map[string]bool)
-		for _, name := range strings.Split(string(paths), "\n") {
-			if name != "" {
-				observed[name] = true
-			}
-		}
-		if !observed["sbin/launchd"] || !observed["usr/lib/dyld"] {
-			return fmt.Errorf("profile lacks startup evidence")
 		}
 	}
 	if *local || observed != nil {
