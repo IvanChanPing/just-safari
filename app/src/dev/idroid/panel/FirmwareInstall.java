@@ -161,6 +161,9 @@ final class FirmwareInstall {
                     } else if (selective && w[0].equals("transfer") && w.length == 2) {
                         status.received = Math.max(status.received, Long.parseLong(w[1]));
                     } else if (w[0].equals("step") && w.length > 1) {
+                        // Packing is part of extraction. Restore ordinary step
+                        // labels for cache publication, registry and formatting.
+                        status.packing = 0;
                         if (status.step >= 0) base += WEIGHTS[status.step];
                         status.step = indexOf(w[1]);
                         if (w[1].equals("done")) finished = true;
