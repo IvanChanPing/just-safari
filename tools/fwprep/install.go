@@ -136,6 +136,7 @@ func install(args []string) error {
 	ikernel := fl.String("ikernel", "", "ikernel, which runs the firmware's newfs_apfs for the disk")
 	local := fl.Bool("local-ipsw", false, "read a seekable IPSW on stdin or a passed descriptor")
 	selective := fl.Bool("safari", false, "retrieve Safari files by HTTP range from the pinned phone IPSW")
+	packer := fl.String("safari-pack", "", "path to the bundled seekable Safari cache verifier")
 	measure := fl.Bool("measure-storage", false, "report allocated bytes at quiescent Safari CI stage boundaries")
 	socket := fl.String("local-ipsw-socket", "", "private Unix socket for IPSW descriptor")
 	keep := fl.Bool("keep", false, "keep the images afterwards")
@@ -408,6 +409,14 @@ func install(args []string) error {
 	} else {
 		if err := prepareData(*root, *ikernel, false, "no"); err != nil {
 			return fmt.Errorf("data volume: %w", err)
+		}
+	}
+
+	// Disk formatting needs complete caches. Compact only the staged selective
+	// root, after formatting and before any bootable marker or done event.
+	if *selective && *packer != "" {
+		if err := packSafari(*root, cacheDir, *packer); err != nil {
+			return fmt.Errorf("Safari library storage: %w", err)
 		}
 	}
 
