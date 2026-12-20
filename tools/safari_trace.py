@@ -11,7 +11,7 @@ from pathlib import Path
 TRACE = Path("/sys/kernel/tracing/instances/js-benchmark")
 EVENT = TRACE / "events/filemap/mm_filemap_add_to_page_cache"
 OUT = Path("out")
-PHASES = ["home", "safari", "apple", "wikipedia.org", "youtube.com", "nytimes.com", "google.com"]
+PHASES = ["home", "settled", "safari", "apple", "wikipedia.org", "youtube.com", "nytimes.com", "google.com"]
 # 4 CPUs on the reference runner. Keep a bounded, isolated ring and reject overwrite.
 BUFFER_KB = 65536
 FILL = re.compile(r"dev (\d+):(\d+) ino ([0-9a-f]+).*?ofs=(\d+) order=(\d+)")
