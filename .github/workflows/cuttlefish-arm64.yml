@@ -1,0 +1,92 @@
+# Boots a real ARM64 Android (Cuttlefish aosp_cf_arm64_phone, Android 13, build 10449138 from
+# ci.android.com) on a free x86 GitHub runner. The ARM64 guest runs under QEMU full-system emulation
+# (Cuttlefish defaults to QEMU and emulates all CPU features on a non-native host, device/google/cuttlefish
+# d7060937b). Slice 1: boot, install Just Safari, open it from the launcher. Every step's output is uploaded.
+name: cuttlefish-arm64
+# A new workflow file cannot be dispatched until it exists on the default branch, so pushes of this
+# file to a claude/ branch start it.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/cuttlefish-arm64.yml']
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    env:
+      BID: "10449138"
+      TGT: aosp_cf_arm64_phone-trunk_staging-userdebug
+      CF: /mnt/cf
+      OUT: /mnt/out
+      APK_URL: https://204-168-163-118.sslip.io/trackers/static/just-safari-claude-a243cea.apk
+    steps:
+      - name: Host facts
+        run: |
+          sudo mkdir -p $CF $OUT && sudo chown $USER $CF $OUT
+          { nproc; free -g; df -h / /mnt; ls -l /dev/kvm || true; uname -a; } | tee $OUT/host.txt
+      - name: Cuttlefish host packages (Google apt repository, README of google/android-cuttlefish)
+        run: |
+          sudo curl -fsSL https://us-apt.pkg.dev/doc/repo-signing-key.gpg -o /etc/apt/trusted.gpg.d/artifact-registry.asc
+          sudo chmod a+r /etc/apt/trusted.gpg.d/artifact-registry.asc
+          echo "deb https://us-apt.pkg.dev/projects/android-cuttlefish-artifacts android-cuttlefish main" | sudo tee /etc/apt/sources.list.d/artifact-registry.list
+          sudo apt-get update -q
+          sudo apt-get install -y -q cuttlefish-base qemu-system-arm 2>&1 | tail -5
+          sudo usermod -aG kvm,cvdnetwork,render $USER
+          # GitHub's documented rule for runner /dev/kvm access (changelog 2024-04-02).
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          { dpkg -l cuttlefish-base qemu-system-arm | tail -2; qemu-system-aarch64 --version | head -1; } | tee $OUT/packages.txt
+      - name: ARM64 phone image and host tools from ci.android.com
+        working-directory: /mnt/cf
+        run: |
+          B=https://ci.android.com/builds/submitted/$BID/$TGT/latest/raw
+          curl -fsSL -o img.zip "$B/aosp_cf_arm64_phone-img-$BID.zip"
+          curl -fsSL -o host.tar.gz "$B/cvd-host_package.tar.gz"
+          ls -l img.zip host.tar.gz | tee $OUT/downloads.txt
+          tar xzf host.tar.gz && unzip -q img.zip && rm img.zip host.tar.gz
+          { file bin/launch_cvd; ls bin | head -80; ls *.img; } | tee $OUT/tree.txt
+      - name: Boot (QEMU, emulated ARM64 CPU)
+        working-directory: /mnt/cf
+        run: |
+          start=$(date +%s)
+          # sg: the new groups apply to this process without a new login.
+          sg cvdnetwork -c "HOME=$CF ./bin/launch_cvd -daemon -vm_manager=qemu_cli -report_anonymous_usage_stats=n \
+             -cpus=4 -memory_mb=8192 -gpu_mode=guest_swiftshader -start_webrtc=false" > $OUT/launch.txt 2>&1 &
+          ADB=/usr/local/lib/android/sdk/platform-tools/adb
+          # Wait on the device's own boot signal, capped at 3 h; stop early if the launcher process died.
+          until [ "$($ADB -s 0.0.0.0:6520 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do
+            $ADB connect 0.0.0.0:6520 >/dev/null 2>&1
+            if [ $(( $(date +%s) - start )) -gt 10800 ]; then echo "no boot after 3 h"; exit 1; fi
+            if ! pgrep -f '[q]emu-system-aarch64' >/dev/null && ! pgrep -f '[l]aunch_cvd' >/dev/null && [ $(( $(date +%s) - start )) -gt 120 ]; then
+              echo "launcher and QEMU are gone"; tail -40 $OUT/launch.txt; exit 1; fi
+            timeout 60 $ADB -s 0.0.0.0:6520 wait-for-device 2>/dev/null || true
+          done
+          echo "booted in $(( $(date +%s) - start )) s" | tee $OUT/boot.txt
+          $ADB -s 0.0.0.0:6520 shell 'getprop ro.product.cpu.abi; getprop ro.build.version.release; getenforce; uname -r; grep -m2 -i -E "features|implementer" /proc/cpuinfo' | tee -a $OUT/boot.txt
+      - name: Install Just Safari and open it from the launcher
+        run: |
+          ADB="/usr/local/lib/android/sdk/platform-tools/adb -s 0.0.0.0:6520"
+          curl -fsSL -o js.apk "$APK_URL"
+          $ADB install js.apk | tee $OUT/install.txt
+          $ADB shell input keyevent KEYCODE_WAKEUP; $ADB shell input keyevent KEYCODE_HOME
+          # The launcher's own entry for the app (the intent a home-screen tap sends).
+          $ADB shell monkey -p com.ivanchanping.justsafari -c android.intent.category.LAUNCHER 1 | tee $OUT/open.txt
+          timeout 300 $ADB shell 'until pidof com.ivanchanping.justsafari >/dev/null; do :; done' || true
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            $ADB shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && $ADB exec-out cat /sdcard/ui.xml | grep -q justsafari && break
+          done
+          $ADB exec-out cat /sdcard/ui.xml > $OUT/ui.xml || true
+          $ADB exec-out screencap -p > $OUT/screen.png || true
+      - name: Collect logs
+        if: always()
+        run: |
+          ADB="/usr/local/lib/android/sdk/platform-tools/adb -s 0.0.0.0:6520"
+          $ADB logcat -d > $OUT/logcat.txt 2>&1 || true
+          $ADB logcat -b crash -d > $OUT/crash.txt 2>&1 || true
+          cp -r $CF/cuttlefish_runtime/*.log $CF/cuttlefish_runtime/logs $OUT/ 2>/dev/null || true
+          cp $CF/cuttlefish/instances/cvd-1/logs/*.log $OUT/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cuttlefish-${{ github.run_id }}
+          path: /mnt/out
