@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Gate iDroid panel actions on current frames, or inspect a retained frame offline."""
 
+import io
 import json
 import os
 import re
@@ -33,6 +34,28 @@ PHRASES = {
 }
 
 
+def address_matches(path, domain):
+    """Read the fixed panel's Safari toolbar independently of page text.
+
+    Run 50636781202 shows footer text behind the domain. Separate the
+    black address from the gray footer (luminance 79), then require an
+    exact single-line match. Check against both that frame and 50632835338.
+    """
+    from PIL import Image
+
+    with Image.open(path) as frame:
+        if frame.size != (1170, 2532):
+            return False
+        bar = frame.crop((380, 2310, 790, 2410)).convert("L")
+    data = io.BytesIO()
+    bar.point(lambda level: 0 if level < 40 else 255).save(data, format="PNG")
+    value = subprocess.check_output(
+        ["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "7"],
+        input=data.getvalue(), timeout=PANEL_TIMEOUT,
+    )
+    return value.decode().strip().lower() == domain
+
+
 def classify(path, stage):
     """Recognize the English benchmark screens. Blank or unfamiliar frames never count."""
     text = subprocess.check_output(
@@ -48,6 +71,10 @@ def classify(path, stage):
         return "country-chooser"
     if stage == "google.com" and "google account" in words and "email or phone" in words:
         return "account-redirect"
+    # Keep every content check and the two-frame browser identity gate.
+    # Supply the missing domain only when the toolbar itself reads exactly.
+    if stage in PHRASES[stage] and stage not in words and address_matches(path, stage):
+        words += " " + stage
     if all(term in words for term in PHRASES[stage]):
         if stage == "home":
             # Confirm the target itself even when no other removable apps exist.
