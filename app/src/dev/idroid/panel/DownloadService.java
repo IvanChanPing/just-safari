@@ -43,6 +43,10 @@ public final class DownloadService extends Service {
     static void clean(Context c, Device device) {
         c.startService(new Intent(c, DownloadService.class).setAction(CLEAN).putExtra("model", device.model));
     }
+    private static final String SAFARI = "dev.idroid.panel.SAFARI";
+    static void startSafari(Context c) {
+        c.startService(new Intent(c, DownloadService.class).setAction(SAFARI));
+    }
     static boolean localRunning() { return localRun; }
     // Started from the guide on screen, so a plain start is allowed; the service then puts itself
     // in the foreground, and a phone that refuses that leaves no foreground owed (see onStartCommand).
@@ -87,10 +91,11 @@ public final class DownloadService extends Service {
         }
         final Uri local = intent == null ? null : intent.getData();
         final boolean cleanup = CLEAN.equals(action);
+        final boolean selective = SAFARI.equals(action);
         // The first foreground notification is built before the worker starts.
         if (running == null) {
             cleaning = cleanup;
-            localRun = !cleanup && local != null;
+            localRun = !cleanup && (local != null || selective);
         }
         try {
             // Name the manifest's type: some Android 17 phones take a foreground service started
@@ -117,8 +122,8 @@ public final class DownloadService extends Service {
                 if (cleanup) {
                     int notice = clearStaging(intent.getStringExtra("model"));
                     main.post(() -> Toast.makeText(this, notice, Toast.LENGTH_LONG).show());
-                } else if (local != null) {
-                    installing = new FirmwareInstall(this, local);
+                } else if (local != null || selective) {
+                    installing = new FirmwareInstall(this, local, selective);
                     if (!cancelled && !Kernel.hasFirmware(this)) installing.run();
                 } else {
                     if (!FirmwareDownload.downloaded(this)) d.run();
