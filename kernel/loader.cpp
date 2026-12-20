@@ -87,6 +87,10 @@ int g_nwr_maps = 0;
 vm::Range g_ro_ranges[kMaxRoRanges];
 int g_nro_ranges = 0;
 bool g_cache_ready = false;
+#ifdef SAFARI_PAGER
+// The same kernel also formats the initial disk and boots uncompressed roots.
+bool g_packed = false;
+#endif
 // An exec can cross a --gpu-only or --gpu-not boundary. The inherited
 // read-only mappings then have the wrong CAMetalContextCreate implementation.
 bool g_cache_metal = false;
@@ -156,7 +160,7 @@ void map_cache_file(const char* host_path, bool first) {
 #ifdef SAFARI_PAGER
     // The main file identifies the cache. Use the same verified backing
     // for all other mappings here and on exec, including writable constants.
-    if (!first) {
+    if (g_packed && !first) {
       r = map_packed(host_path, cm.addr, cm.size, cm.file_off, to_host_prot(cm.init_prot),
                      (cm.max_prot | cm.init_prot) & 2);
     } else
@@ -833,6 +837,12 @@ void map_shared_cache(const char* guest_dir) {
   if (!d) fatal("cache dir %s: %s", host, strerror(errno));
   char main_path[path::kMax];
   snprintf(main_path, sizeof main_path, "%s/dyld_shared_cache_arm64e", host);
+#ifdef SAFARI_PAGER
+  // The installer publishes this marker last. A local IPSW and older roots
+  // continue to use their full files, including on writable exec remaps.
+  g_packed = faccessat(dirfd(d), ".safari-packed-v1", F_OK, 0) == 0;
+  if (!g_packed && errno != ENOENT) fatal("cannot read cache marker: %s", strerror(errno));
+#endif
   map_cache_file(main_path, true);
   if (!g_cache.base) fatal("no shared cache at %s", main_path);
   while (dirent* e = readdir(d)) {
@@ -844,7 +854,7 @@ void map_shared_cache(const char* guest_dir) {
   closedir(d);
 #ifdef SAFARI_PAGER
   // All regions must be registered before the first CPU overlay reads code.
-  start_pager();
+  if (g_packed) start_pager();
 #endif
   g_cache_metal = needs_metal();
   if (g_cache_metal) {
@@ -969,13 +979,15 @@ void reset_and_map_shared_cache(const char* guest_dir) {
       for (int m = 0; m < g_nwr_maps; ++m) {
         if (g_wr_maps[m].file_idx != f) continue;
         const WrMap& wm = g_wr_maps[m];
+        void* r;
 #ifdef SAFARI_PAGER
-        // Discard the previous process's private writes on every exec.
-        void* r = map_packed(g_wr_files[f], wm.addr, wm.size, wm.file_off, to_host_prot(wm.init_prot), true);
-#else
-        void* r = mmap(reinterpret_cast<void*>(wm.addr), wm.size, to_host_prot(wm.init_prot),
-                       MAP_PRIVATE | MAP_FIXED, fd, static_cast<off_t>(wm.file_off));
+        // Discard private writes on every exec, using the initial storage format.
+        if (g_packed)
+          r = map_packed(g_wr_files[f], wm.addr, wm.size, wm.file_off, to_host_prot(wm.init_prot), true);
+        else
 #endif
+          r = mmap(reinterpret_cast<void*>(wm.addr), wm.size, to_host_prot(wm.init_prot),
+                   MAP_PRIVATE | MAP_FIXED, fd, static_cast<off_t>(wm.file_off));
         if (r == MAP_FAILED)
           fatal("remap %s @%#llx: %s", g_wr_files[f], (unsigned long long)wm.addr, strerror(errno));
         vm::mark(wm.addr, wm.size, true);
