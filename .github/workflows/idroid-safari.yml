@@ -60,20 +60,32 @@ jobs:
           time aria2c -x 8 -s 8 -k 16M --file-allocation=none --max-tries=5 --retry-wait=3 \
             --console-log-level=warn --summary-interval=0 -d "$D/firmware" -o fw.ipsw "$IPSW_URL"
           ls -l "$D/firmware/fw.ipsw"
+      - uses: actions/checkout@v7
+        if: inputs.app == 'measure'
+        with:
+          path: js
+      - name: Build this branch's firmware preparer for the ARM64 guest
+        if: inputs.app == 'measure'
+        run: |
+          docker build --target fwprep-builder -t js-preparer js
+          cid=$(docker create js-preparer /build/fwprep)
+          docker cp "$cid:/build/fwprep" "$PWD/guest/fwprep"
+          docker rm "$cid"
+          sha256sum guest/fwprep | tee -a out/machine.txt
       - name: Install (fwprep, inside iDroid's image)
         run: |
           set -o pipefail
+          extra=()
+          if [ "${{ inputs.app }}" = measure ]; then
+            extra=(-v "$PWD/guest/fwprep:/usr/local/bin/fwprep:ro")
+          fi
           # fwprep seeks in the IPSW: open it as a file inside the container (as docker/entrypoint.sh does), not a pipe
-          time docker run --rm --platform linux/arm64 -v "$D:/data" --entrypoint sh "$IMG" -c \
+          time docker run --rm --platform linux/arm64 -v "$D:/data" "${extra[@]}" --entrypoint sh "$IMG" -c \
             'fwprep install -local-ipsw -firmware /data/firmware -root /data/root -ikernel /usr/local/bin/ikernel -device iPhone14,7 < /data/firmware/fw.ipsw' \
             2>&1 | grep -v '^progress ' | tail -40 | tee out/install.log
           [ "${{ inputs.app }}" = measure ] || rm -f "$D/firmware/fw.ipsw"; df -h "$D" | tee -a out/install.log
       # measure: the AEA segment and cluster size of the two big images (aea/segment_info_test.go, read from the real
       # IPSW with Apple's key server key), which set how much a partial download fetches around each needed file
-      - uses: actions/checkout@v7
-        if: inputs.app == 'measure'
-        with:
-          path: js
       - uses: actions/setup-go@v7
         if: inputs.app == 'measure'
         with:
@@ -88,7 +100,11 @@ jobs:
           # Retain this exact IPSW for local replay without a second CDN transfer.
           test "$(grep -c '^AEA ' out/aea.txt)" = 2
           sudo apt-get update -q
-          sudo apt-get install -y tesseract-ocr tesseract-ocr-eng
+          sudo apt-get install -y tesseract-ocr tesseract-ocr-eng python3-pil
+          sudo cat "$D/root/System/Library/xpc/.launchd.justsafari" > out/app-trim.txt
+          sudo find "$D/root/private/var/containers/Bundle/Application" -mindepth 2 -maxdepth 2 -name '*.app' -printf '%f\n' | sort > out/bundles.txt
+          grep -Fx MobileSafari.app out/bundles.txt
+          if grep -Ex '(Podcasts|Music|Health|Maps|Books)\.app' out/bundles.txt; then exit 1; fi
           (cd js/tools/fwprep && ./with-apfs.sh test -c -o "$GITHUB_WORKSPACE/dm.test" .)
       # iDroid's fwprep already strips RunAtLoad from most daemons (launchd.go pruneLaunchdDocFor), so they start on
       # demand; disabled.plist is rewritten by `fwprep job` (data.go disableDaemonsBut). Removing a job from the pruned
@@ -96,6 +112,7 @@ jobs:
       # that file while its .launchd.pruned stamp is current (launchd.go pruneLaunchdCache). iDroid's own core list
       # (launchdCoreKeepLabels) and dev.idroid.* jobs are never removed. Every section's table is dumped as evidence.
       - name: launchd.plist table, and the just-Safari trim
+        if: inputs.app != 'measure'
         env:
           KEEP: ${{ inputs.keep }}
           DROP: ${{ inputs.drop }}
@@ -204,7 +221,11 @@ jobs:
             echo "SpringBoard after $(( $(date +%s) - s )) s" | tee -a out/timeline.txt
             settle home-ready 120
           }
-          docker run -d --name idroid --platform linux/arm64 --security-opt seccomp=unconfined \
+          extra=()
+          if [ "${{ inputs.app }}" = measure ]; then
+            extra=(-v "$PWD/guest/fwprep:/usr/local/bin/fwprep:ro")
+          fi
+          docker run -d --name idroid --platform linux/arm64 --security-opt seccomp=unconfined "${extra[@]}" \
             -p 127.0.0.1:27042:27042 -p 127.0.0.1:8080:8080 -v "$D:/data" -v "$PWD/guest/idroid-dns:/opt/idroid/guest/idroid-dns:ro" "$IMG"
           t0=$(date +%s); up=0; echo "$t0" > out/t-boot
           for i in $(seq 1 720); do   # up to 60 min for the panel link to answer, checked every 5 s
