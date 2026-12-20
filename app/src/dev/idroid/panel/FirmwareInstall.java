@@ -51,20 +51,23 @@ final class FirmwareInstall {
         volatile long done;         // in total()'s units
         volatile long startedAt;    // System.nanoTime()
         volatile String error;
+        volatile long received;
     }
 
     static final Status status = new Status();
 
     private final Context context;
     private final Uri local;
+    private final boolean selective;
     private volatile Process process;
     private volatile boolean stopped;
 
     FirmwareInstall(Context c) {
-        this(c, null);
+        this(c, null, false);
     }
 
-    FirmwareInstall(Context c, Uri local) {
+    FirmwareInstall(Context c, Uri local, boolean selective) {
+        this.selective = selective;
         context = c.getApplicationContext();
         this.local = local;
     }
@@ -81,6 +84,8 @@ final class FirmwareInstall {
 
     static String progressDetail(Context c) {
         if (status.phase == Phase.RUNNING) {
+            if (status.received >= 0)
+                return c.getString(R.string.js_received, Setup.bytes(status.received));
             long done = status.done, total = total();
             double elapsed = (System.nanoTime() - status.startedAt) / 1e9;
             if (elapsed >= 10 && done > 0 && done >= total / 100.0 && done < total) {
@@ -105,6 +110,7 @@ final class FirmwareInstall {
         final long[] WEIGHTS = weights = device.installWeights;
         status.step = -1;
         status.done = 0;
+        status.received = selective ? 0 : -1;
         status.startedAt = System.nanoTime();
         status.error = null;
         status.phase = Phase.RUNNING;
@@ -121,6 +127,7 @@ final class FirmwareInstall {
                     "-device", device.model)
                     .directory(home)
                     .redirectError(new File(home, "fwprep.log"));
+            if (selective) b.command().add("-safari");
             if (fd != null) {
                 try { Os.lseek(fd.getFileDescriptor(), 0, OsConstants.SEEK_SET); }
                 catch (android.system.ErrnoException e) { throw new IOException("Select a local, seekable IPSW file", e); }
@@ -136,7 +143,9 @@ final class FirmwareInstall {
             try (BufferedReader r = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
                 for (String line; (line = r.readLine()) != null; ) {
                     String[] w = line.split(" ", 3);
-                    if (w[0].equals("step") && w.length > 1) {
+                    if (selective && w[0].equals("transfer") && w.length == 2) {
+                        status.received = Math.max(status.received, Long.parseLong(w[1]));
+                    } else if (w[0].equals("step") && w.length > 1) {
                         if (status.step >= 0) base += WEIGHTS[status.step];
                         status.step = indexOf(w[1]);
                         if (w[1].equals("done")) finished = true;
@@ -168,7 +177,7 @@ final class FirmwareInstall {
             return true;
         } catch (IOException | InterruptedException | RuntimeException e) {
             Log.e(TAG, "firmware install failed (files/fwprep.log)", e);
-            String message = stopped ? null : integrityError(device, lastError);
+            String message = stopped || selective ? null : integrityError(device, lastError);
             status.error = message != null ? message : context.getString(R.string.install_failed, e.getMessage());
             status.phase = stopped ? Phase.IDLE : Phase.FAILED;
             return false;
@@ -180,7 +189,7 @@ final class FirmwareInstall {
             }
             process = null;
             if (socketPath != null) socketPath.delete();
-            if (local != null)
+            if (local != null || selective)
                 new File(FirmwareDownload.dir(context), device.deviceTree() + ".local").delete();
             // fwprep starts again from an empty staging, so what it unpacked is of no use once it
             // fails: free it, or the guide's storage check counts it against the retry.
