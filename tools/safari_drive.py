@@ -28,7 +28,8 @@ PHRASES = {
     "wikipedia.org": ("wikipedia", "free encyclopedia"),
     "youtube.com": ("youtube", "shorts", "home"),
     "nytimes.com": ("new york", "top stories"),
-    "google.com": ("google account", "email or phone", "sign in"),
+    # 50577635903 shows the search homepage. The older account redirect is distinct.
+    "google.com": ("google.com", "images", "all"),
 }
 
 
@@ -41,6 +42,8 @@ def classify(path, stage):
     words = " ".join(text.lower().split())
     if "welcome to health" in words:
         return "health"
+    if stage == "google.com" and "google account" in words and "email or phone" in words:
+        return "account-redirect"
     if all(term in words for term in PHRASES[stage]):
         return stage
     if stage == "keyboard" and all(term in words for term in PHRASES["tip"]):
@@ -187,7 +190,7 @@ def navigate():
         mark(site)
     if browser() != owner:
         raise RuntimeError("browser identity changed after last navigation")
-    log("complete", "Google account redirect", owner)
+    log("complete", "Google search homepage", owner)
 
 
 if __name__ == "__main__":
