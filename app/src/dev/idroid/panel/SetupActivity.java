@@ -363,6 +363,7 @@ public final class SetupActivity extends Activity {
 
         // Enough for a download, or only for an IPSW already on the phone (amber), or neither.
         boolean storage = Setup.storageOk(this), storageLocal = Setup.storageOkLocal(this);
+        if (!FirmwareDownload.withinSetupBudget(Device.current(this))) storage = storageLocal;
         ok &= storageLocal;
         String free = Setup.bytes(Setup.freeStorage(this));
         item(R.string.device_storage, Kernel.hasFirmware(this) ? getString(R.string.device_storage_installed, free)
@@ -726,7 +727,14 @@ public final class SetupActivity extends Activity {
         next.setEnabled(false);
         String total = Setup.bytes(FirmwareDownload.total(this));
         Device device = Device.current(this);
-        text(body, getString(R.string.firmware_body, device.version, device.build, device.name, total, device.system), 16, WHITE);
+        boolean localOnly = !FirmwareDownload.withinSetupBudget(device);
+        if (localOnly) {
+            if (!FirmwareDownload.downloaded(this))
+                text(body, getString(R.string.js_local_firmware, device.system, device.version,
+                        device.build, device.name, total), 16, WHITE);
+        } else {
+            text(body, getString(R.string.firmware_body, device.version, device.build, device.name, total, device.system), 16, WHITE);
+        }
         offerCleanup();
         if (DownloadService.localRunning()) {
             text(body, getString(R.string.local_install), 15, WHITE);
@@ -743,6 +751,7 @@ public final class SetupActivity extends Activity {
                 && FirmwareDownload.have(this) == 0 && Setup.storageOkLocal(this)) {
             button(body, getString(R.string.local_open), v -> {
                 Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+                if (localOnly) pick.putExtra(Intent.EXTRA_LOCAL_ONLY, true);
                 pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 startActivityForResult(pick, 42);
             });
@@ -767,6 +776,19 @@ public final class SetupActivity extends Activity {
                     if (!DownloadService.running()) FirmwareDownload.delete(this);
                     render();
                 });
+            }
+            return;
+        }
+        // Keep cleanup and local installation accessible without offering a bulk resume.
+        if (localOnly) {
+            if (!DownloadService.running() && FirmwareDownload.have(this) > 0) {
+                text(body, getString(R.string.js_partial_firmware), 15, AMBER);
+                button(body, getString(R.string.firmware_cancel), v -> cancelDownload());
+            }
+            if (!Setup.storageOkLocal(this)) {
+                text(body, getString(R.string.device_storage_low, Setup.bytes(Setup.freeStorage(this)),
+                        Setup.bytes(Setup.storageNeededLocal(this))), 15, RED);
+                button(body, getString(R.string.retry), v -> render());
             }
             return;
         }
