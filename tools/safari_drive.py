@@ -179,6 +179,11 @@ def navigate():
         confirm(site, "m-" + site, owner)
         act(owner, "swipe", 0.5, 0.7, 0.5, 0.3, 0.6)
         act(owner, "shot", OUT / "shots" / f"m-{site}-scrolled.png")
+        # A scroll can compact the bar (50576435517). Return to the top and
+        # require the original page again before aiming at the full address field.
+        if site != "google.com":
+            act(owner, "swipe", 0.5, 0.3, 0.5, 0.8, 0.6)
+            confirm(site, "m-return-" + site, owner)
         mark(site)
     if browser() != owner:
         raise RuntimeError("browser identity changed after last navigation")
