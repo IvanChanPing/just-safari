@@ -1,6 +1,12 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 (goal "do all") bea3d0a pushed: CheckerBoard path waits for the MobileSafari process before tapping Apple,
+  extra apple-later shot, "MobileSafari ran" counts all ps-*.txt. Run 50837967887 facts: springboard apple.png = Safari
+  window with BLANK page; its only host fault = MobileSafari "pc 0 lr 0 addr 0" (old pc 0x42a1cc gone); checkerboard boot
+  had no host fault. com.apple.WebKi processes ran (3 springboard, 5 checkerboard); no WebKit errors in ikernel.log.
+  ikernel in the image is stripped (Dockerfile strip /build/ikernel) -> host pcs need an unstripped gcc:14 rebuild.
+  NEXT: read the bea3d0a lazy-boot run (does apple.com load under CheckerBoard?).
 - 2026-12-21 RUN 50837967887 (d8b6220, in-place patch) VERIFIED: CheckerBoard started after 6 s and opened Safari by
   itself: shots/apple.png = Safari Start Page (Favorites Apple/Bing/Google/Yahoo, Privacy Report), no Home Screen, no
   Diagnostics. MobileSafari in ps-apple.txt. Workflow flaw: "safari" settle ended at 11 s on the boot-logo change (safari.png
