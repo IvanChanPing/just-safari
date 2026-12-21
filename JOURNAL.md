@@ -1,6 +1,16 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 RUN 50918175709 (ad7797d): lazy=phone PASSED, screenshots viewed: apple.com fully loaded, a tap then opened the
+  Apple Store page (apple.com/store), Safari alive to the end, 0 host faults / guest faults / false SIGBUS in all 3 boots.
+  n=1 with the new list; the 0x40000 crash cause was never named, only gone. Cosmetic: on the store page the status bar area is
+  black with the clock missing (closex.png), not checked in a full boot.
+  SIZE CORRECTION: "root disk use 2080 MiB" is BEFORE the pieces arrive (cache folder 1.1 MiB then), so earlier totals of
+  2.4-3.0 GB were WRONG: 2080 + 1776 pieces + ~277 written ~= 4.0 GB. Kept files are only 1043 MiB of the 2080; hypothesis:
+  ~254k emptied files each hold a 4 KiB xattr block (~1 GB). The after-boot du line never printed (grep without a match under
+  -e). trim-root.py now prints blocks per kind, also --measure after the boot.
+  NEXT: read that breakdown; phone install = do not create the emptied files' blocks; then cut the list (candidates seen:
+  other apps' bundles 237 MiB read, emoji 133, SFSymbols 123, ContextKit 96, locationd 38).
 - 2026-12-21 RUN 50914761540 (da8d210, repeat, no code change): lazy=phone LOADED apple.com (apple-later.png viewed), then
   MobileSafari host fault pc=lr=0x40000 again, then a 2nd fault pc 0x42a5cc addr 0x1c8 (screen stays, page frozen). That jump:
   2/2 trimmed boots since the idle fix, 0/4 full ones. It is a fault in ikernel's host code, not guest code; cause OPEN.

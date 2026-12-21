@@ -193,9 +193,10 @@ jobs:
           } | tee out/summary.txt
           if [ "${{ matrix.lazy }}" = ipsw ] || [ "${{ matrix.lazy }}" = phone ]; then
             { echo "filler: $(grep -c '+262144 in' out/filler.log 2>/dev/null) pieces served"; grep -E 'cachefill: [0-9]+ pieces' out/filler.log | tail -1
-              grep -m 10 -E 'cachefill: .*(err|bad|write)' out/filler.log; grep -m 10 'lazycache: filler' out/ikernel.log
+              grep -m 10 -E 'cachefill: .*(err|bad|write)' out/filler.log || true; grep -m 10 'lazycache: filler' out/ikernel.log || true
               echo "cache dir on disk: $(sudo du -sh "$D/root/$CACHE" | cut -f1)"; cat out/trim-root.txt 2>/dev/null
-              echo "root on disk after the boot: $(sudo du -sxh "$D/root" | cut -f1)"; } | tee -a out/summary.txt
+              echo "root on disk after the boot: $(sudo du -sxm "$D/root" | cut -f1) MiB"
+              sudo python3 tools/trim-root.py --measure "$D/root" docs/phone-keep-files.txt; } | tee -a out/summary.txt
           fi
           if [ "${{ matrix.lazy }}" = ipsw ] || [ "${{ matrix.lazy }}" = phone ]; then
             # files read during the boot, outside the shared cache (that comes from the filler): the phone install list

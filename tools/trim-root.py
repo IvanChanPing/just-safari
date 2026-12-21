@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-# trim-root.py ROOT KEEPLIST - make an installed root look like a phone install of KEEPLIST (docs/phone-keep-files.txt).
+# trim-root.py [--measure] ROOT KEEPLIST - make an installed root look like a phone install of KEEPLIST (docs/phone-keep-files.txt).
 # SCRIPTLOOKUP_OK: os.walk / os.truncate on a root, same file-list format as lazy-boot's read-files.txt
 #
 # Every regular file NOT on the list keeps its name and size but loses its bytes (truncated to 0 and back to its size:
@@ -28,9 +28,32 @@ def du(path):
         int(subprocess.run(["du", "-sxB1", path], capture_output=True, text=True).stdout.split()[0])
 
 
+def blocks(root, keep):
+    """Where the root's disk blocks are (st_blocks: contents and a separate xattr block alike), hard links counted once."""
+    n, b, seen = {}, {}, set()
+    for d, _, files in os.walk(root):
+        rel_d = os.path.relpath(d, root)
+        cache = rel_d == CACHE or rel_d.startswith(CACHE + "/")
+        for p, kind in [(d, "folders")] + [(os.path.join(d, f), None) for f in files]:
+            st = os.lstat(p)
+            if (st.st_dev, st.st_ino) in seen:
+                continue
+            seen.add((st.st_dev, st.st_ino))
+            if kind is None:
+                rel = os.path.normpath(os.path.join(rel_d, os.path.basename(p)))
+                kind = "cache" if cache else "links" if os.path.islink(p) else "kept files" if norm(rel) in keep else "other files"
+            n[kind] = n.get(kind, 0) + 1
+            b[kind] = b.get(kind, 0) + st.st_blocks * 512
+    return ", ".join(f"{k} {n[k]}: {b[k] / 2**20:.1f} MiB" for k in sorted(n))
+
+
 def main():
-    root, keeplist = sys.argv[1], sys.argv[2]
+    args = [a for a in sys.argv[1:] if a != "--measure"]
+    root, keeplist = args
     keep = {norm(l.strip()) for l in open(keeplist) if l.strip() and not l.startswith("#")}
+    if "--measure" in sys.argv:  # only say where the blocks are (after a boot), change nothing
+        print(f"disk blocks: {blocks(root, keep)}")
+        return
     _, used_before = du(root)
     emptied = emptied_bytes = kept = kept_bytes = 0
     for d, dirs, files in os.walk(root):
@@ -55,6 +78,7 @@ def main():
     _, used_after = du(root)
     print(f"trim: kept {kept} files ({kept_bytes / 2**20:.1f} MiB), emptied {emptied} files ({emptied_bytes / 2**20:.1f} MiB)")
     print(f"trim: root disk use {used_before / 2**20:.1f} MiB -> {used_after / 2**20:.1f} MiB (cache pieces included)")
+    print(f"trim: disk blocks: {blocks(root, keep)}")
 
 
 main()
