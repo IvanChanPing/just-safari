@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -118,5 +119,36 @@ func TestCheckerBoardOpensSafariAndStaysOn(t *testing.T) {
 	if string(got[cbNewString:cbNewString+len(cbSafariIdent)]) != cbSafariIdent || le.Uint64(got[cbCFString+24:]) != 22 ||
 		le.Uint32(got[cbDimDisplay:]) != cbRet || st.Mode().Perm() != 0o755 {
 		t.Fatalf("not patched as expected (mode %v)", st.Mode())
+	}
+}
+
+// Every name taken off the list must be on it (a typo would silently keep the daemon), and only a
+// diagnostics root loses them.
+func TestJustSafariKeepForDiagnostics(t *testing.T) {
+	all := justSafariKeep()
+	for _, k := range append(slices.Clone(justSafariShellOnly), justSafariNotBrowsing...) {
+		if !slices.Contains(all, k) {
+			t.Errorf("%q is not on the keep list", k)
+		}
+	}
+	root := t.TempDir()
+	if got := justSafariKeepFor(root); !slices.Equal(got, all) {
+		t.Error("a Home Screen root lost names")
+	}
+	path := filepath.Join(root, osEnvironmentPath)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("diagnostics\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	keep := justSafariKeepFor(root)
+	if justSafariHit(keep, "com.apple.identityservicesd", "identityservicesd") || justSafariHit(keep, "com.apple.nanoregistryd", "nanoregistryd") {
+		t.Error("identityservicesd or nanoregistryd still kept")
+	}
+	for _, x := range []string{"locationd", "checkerboardd", "trustd", "nsurlsessiond", "cameracaptured", "mediaplaybackd"} {
+		if !justSafariHit(keep, x) {
+			t.Errorf("%s not kept", x)
+		}
 	}
 }

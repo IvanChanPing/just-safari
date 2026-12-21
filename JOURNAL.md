@@ -1,6 +1,11 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 RUN 50925944117 (24ae576): lazy=phone PASSED (4/4 with the new list) without 198410 empty .lproj folders; root
+  after the boot 3286 MiB (cache 1774, kept files + iOS's writes 1312, folders 158, other 41). apple-later.png viewed.
+  Now cutting daemons no page needs (justSafariNotBrowsing, justsafari.go): each one that starts fills cache pieces. Kept on
+  purpose: locationd, cameracaptured, media, accounts (pages use them). bluetoothd, seld, aonsensed, WirelessRadioManager are
+  in iDroid's launchdCoreKeepLabels, not touched. NEXT: pass + size? then ContextKit asset ~100 MiB.
 - 2026-12-21 RUN 50923114980 (690ca84): lazy=phone PASSED (3/3 with the new list) without 31299 unlisted system folders, but
   4085 MiB after the boot (cache 1774, kept files + iOS's writes 1336, FOLDERS 933, other 41): 206112 folders Apple ships empty
   stayed. In the partial local root (tmp/js-shells/root3) 282 of 283 empty folders are NAME.lproj language markers.

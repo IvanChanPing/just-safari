@@ -58,7 +58,21 @@ var justSafariShellOnly = []string{
 	"WorldClockWidge",
 }
 
-// justSafariKeepFor: the keep list for this root: without the Home Screen's names, and with
+// justSafariNotBrowsing: keep-list names that ran beside Safari but serve no page: every daemon that
+// starts fills pieces of the shared cache (1773 MiB in run 50925944117, the largest part of the root).
+// In order: AirPlay, the content-cache locator, UI-test automation, Setup, biome's event store, Notes'
+// links, sharing destinations, Do Not Disturb, Settings' follow-ups, iMessage/FaceTime accounts, App
+// Intents, device management, the Apple Watch pairing (two), usage telemetry, Personal Hotspot, the
+// Photos file provider, Spotlight and screenshot text extraction. Location, the camera, media,
+// accounts and passwords stay: pages use them.
+var justSafariNotBrowsing = []string{
+	"airplayd", "AssetCacheLocat", "automationmode-", "budd", "biomed", "contentlinkingd", "destinationd",
+	"donotdisturbd", "followupd", "identityservice", "linkd", "manageddeviced", "nanoregistryd",
+	"nanoregistrylau", "PerfPowerTeleme", "PersonalHotspot", "PhotosFileProvi", "searchd", "STExtractionSer",
+}
+
+// justSafariKeepFor: the keep list for this root: without the Home Screen's names
+// and those no page needs, and with
 // CheckerBoard's daemon, when the root boots in the diagnostics environment.
 func justSafariKeepFor(root string) []string {
 	keep := justSafariKeep()
@@ -67,7 +81,7 @@ func justSafariKeepFor(root string) []string {
 	}
 	out := []string{"checkerboardd"}
 	for _, k := range keep {
-		if !slices.Contains(justSafariShellOnly, k) {
+		if !slices.Contains(justSafariShellOnly, k) && !slices.Contains(justSafariNotBrowsing, k) {
 			out = append(out, k)
 		}
 	}
