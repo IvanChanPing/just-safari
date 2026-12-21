@@ -1,6 +1,19 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 OWNER: "first find a way to skip the home screen". VERIFIED from Apple's 24B156 launchd.plist (fetched by
+  fwprep -remote-extra System/Library/xpc/launchd.plist, tmp/js-shells/root2): com.apple.SpringBoard has
+  LimitLoadFromHardware osenvironment [device-recovery, diagnostics]; com.apple.checkerboard (Applications/CheckerBoard.app,
+  a FrontBoard system shell: frontboard.systemappservices/workspace, PurpleSystemAppPort) + checkerboardd are
+  LimitLoadToHardware [diagnostics]; only other osenv-excluded job in diagnostics: com.apple.logd. ClarityBoard
+  (_LimitLoadToClarityMode) is the Assistive Access shell (as heavy as SpringBoard: bulletinboard/notifications/siri).
+  ikernel answered hw.osenvironment "" (bsd_sysctl.cpp) -> now read from /System/Library/Caches/idroid/osenvironment
+  (394a47d). CheckerBoard strings: BootIntent/CBBootIntentManager, "automatically launch the primary app", primary app =
+  com.apple.Diagnostics (UNVERIFIED how the bundle id is chosen; needs REA on CheckerBoard, binary at
+  tmp/js-shells/root3/Applications/CheckerBoard.app/CheckerBoard, 958 KB). UNVERIFIED: that launchd reads the sysctl
+  (not the device tree) for osenvironment - the run records which shell started.
+  RUNNING: lazy-boot on 394a47d (springboard vs checkerboard, both lazy). NEXT: read it; then REA CheckerBoard's
+  primary-app choice to open Safari.
 - 2026-12-21 SLICE 1 BUILT (branch lazy-cache): kernel/lazycache.{h,cpp} = lazy cache files. FILE.pieces/<n> = 1 MiB
   piece files, empty until touched; every mapping = one mmap per piece, so touching an empty piece = SIGBUS (read past
   EOF), signals.cpp fills it in place (slice 1 source: FILE.full) and the instruction retries; all processes see the
