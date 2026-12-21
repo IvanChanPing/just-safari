@@ -1,6 +1,9 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 OWNER: "Do" the rewrite (lazy shared cache) + consider Safari engine alone in our browser. Plan: docs/lazy-cache-plan.md
+  (design, unknowns U1-U4, slices 1-4). NEXT: slice 1 = ikernel lazy mapping (PROT_NONE chunks + SIGSEGV fill from a full
+  local copy), boot on the arm runner to SpringBoard.
 - 2026-12-20 END OF SESSION (latest, supersedes the lines below): v0.11.0.33 = setup fetches only Safari.app+dyld+launchd+main cache
   (15.4 MB from Apple IPSW by HTTP Range, CI-verified); phone boot stopped before launchd (missing System/Cryptexes/OS link;
   fixed in 4d149b7, built but NOT handed out). DECISION FACT: SpringBoard+Safari read 83/85 cache files = 6.25 GB on disk,
@@ -211,3 +214,9 @@
   sit at subcache starts (0x1a0400000, 0x218400000, 0x220400000, ...): something in launchd's startup touches each subcache in turn.
   Conclusion from this loop (not from measurements): keeping whole subcache files cannot fit 3 GB; only page-level fetch can.
   NEXT: owner decision (no more phone builds from this path).
+
+## 2026-12-20 ~23:30 UTC — Cuttlefish run 50693274357 failed: build 13282034 files also deleted
+- VERIFIED: img zip 404; Playwright render of build page: "archived and some of its artifacts have been deleted"; android-info.txt and cvd-host_package both NoSuchKey.
+- VERIFIED: aosp-main-throttled grid newest build 13282034 = 2025-03-27; public AOSP CI publishes nothing newer.
+- RESULT: the Cuttlefish-on-GitHub route has no image to boot. Route BLOCKED as of 2026-12-20 (needs another ARM64 image source or an AOSP build).
+- NEXT: report to user; await direction.
