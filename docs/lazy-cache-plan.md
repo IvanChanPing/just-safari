@@ -55,8 +55,9 @@ The rattle binary on the box (tmp/rattle-20261220-1507) builds x86-64 Linux prog
 phone's arm64 code, so the filler and ikernel stay Go and C++. It fits slice 2's byte-for-byte checker if that runs
 on the box; the checker runs on the arm runner, so it is Go too unless an x86 runner is added.
 
-## The owner's other idea (2026-12-21): Safari's engine alone in our browser
+## The owner's other idea (2026-12-21): Safari alone in our browser
 iDroid's ikernel runs one iOS program at a time ("ikernel: runs one iOS program from the firmware root",
-kernel/main.cpp:3); WebKit's WebContent/Networking/GPU processes are separate programs. Running only those under
-ikernel, with stub services in place of the daemons they talk to, could put Apple's own engine behind our browser UI.
-It needs the same shared cache, so it rests on this lazy cache too. Not started; revisited after slice 3.
+kernel/main.cpp:3). Running MobileSafari and only what it needs under ikernel, with stub services in place of the
+daemons it talks to, could put Safari itself behind our browser UI. (Owner rule 2026-12-21: WebKit is not Safari's
+engine; it is a different app altogether — never describe this as putting WebKit in.) It needs the same shared cache,
+so it rests on this lazy cache too. Not started; revisited after slice 3.
