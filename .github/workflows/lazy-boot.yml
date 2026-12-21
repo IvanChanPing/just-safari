@@ -114,6 +114,7 @@ jobs:
             sleep 5
           done
           echo "$SHELLP=$sb after $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+          [ $sb = 1 ] || snap noshell   # what ran when the shell never came (run 50831595557 left nothing)
           if [ $sb = 1 ] && [ $SHELLP = CheckerBoard ]; then
             # no Home Screen: fwprep -shell checkerboard made Safari CheckerBoard's primary app and set
             # remoteSetupCompleted, so CheckerBoard opens Safari by itself (justsafari.go); then the same

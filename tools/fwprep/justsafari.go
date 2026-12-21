@@ -113,10 +113,26 @@ func justSafariCheckerBoardOpensSafari(root string) error {
 		le.Uint32(b[20:]) != 0x2d28 || !bytes.Equal(b[0x2d48:0x2e98], make([]byte, 0x2e98-0x2d48)):
 		return fmt.Errorf("%s: unexpected bytes, not patching", cbBinary)
 	default:
-		copy(b[cbNewString:], cbSafariIdent+"\x00")
-		le.PutUint64(b[cbCFString+16:], newPtr)
-		le.PutUint64(b[cbCFString+24:], uint64(len(cbSafariIdent)))
-		if err := writeFileAtomic(path, b); err != nil {
+		// Written in place: a rewritten file (writeFileAtomic, mode 0644) lost the execute bit and
+		// launchd never started CheckerBoard (lazy-boot run 50831595557). Mode, owner, inode and
+		// xattrs stay Apple's.
+		f, err := os.OpenFile(path, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		var ptr, n [8]byte
+		le.PutUint64(ptr[:], newPtr)
+		le.PutUint64(n[:], uint64(len(cbSafariIdent)))
+		for _, w := range []struct {
+			off int64
+			b   []byte
+		}{{cbNewString, []byte(cbSafariIdent + "\x00")}, {cbCFString + 16, ptr[:]}, {cbCFString + 24, n[:]}} {
+			if _, err := f.WriteAt(w.b, w.off); err != nil {
+				f.Close()
+				return err
+			}
+		}
+		if err := f.Close(); err != nil {
 			return err
 		}
 	}

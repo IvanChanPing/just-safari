@@ -1,6 +1,12 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 RUN 50831595557 (b7ee24a) FAILED for checkerboard: CheckerBoard never started in 1203 s, no display
+  ("brightness" never logged), MobileSafari did not run; springboard boot fine. ROOT CAUSE VERIFIED on the box: the
+  patch rewrote CheckerBoard via writeFileAtomic = mode 0644 (local copy -rw-r--r-- vs Apple's -rwxrwxr-x), i.e. no
+  execute bit -> launchd could not start it. FIX: patch written in place with WriteAt (mode/owner/inode/xattrs kept;
+  local test: still -rwxrwxr-x same inode, 26 bytes, rerun no-op, with-apfs vet+test pass). lazy-boot now snaps the
+  process list ("noshell") when the shell never starts. NEXT: read the lazy-boot run for this fix commit.
 - 2026-12-21 RUN 50828760000 (e2ef4e4, shorter CheckerBoard keep list) VERIFIED (tmp/lazy-boot-50828760000): both boots
   success; checkerboard kept 167 jobs (removed 1217), pieces filled 1485.9 MiB (was 1982); springboard kept 178, 2197 MiB.
 - 2026-12-21 REA on CheckerBoard (rea/checkerboard, retained session, evidence 0209-0232) VERIFIED: the primary app is
