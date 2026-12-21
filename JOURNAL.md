@@ -1,6 +1,15 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 RUN 50892518809 (c6805b9): lazy=phone FAILED early: launchd aborted "No service cache" at boot (ikernel.log
+  line 688) because trim-root emptied System/Library/xpc/launchd.plist = fwprep's rewritten job cache (launchd.go:598);
+  the keep list had dropped every file with mtime >= boot start, which wrongly included fwprep-rewritten files
+  (.launchd.own/.sha256/launchd.plist). trim before that: kept 6523 files 649 MiB, emptied 256665 files 14012 MiB,
+  root 15715 -> 1680 MiB on disk (cache pieces included). FIX 53c294a: keep list = every atime-read non-cache file of
+  runs 50877908573 + 50892518809, any mtime (10795 files). Re-run via tools/ci-lazy-boot.sh (log tmp/ci-run-phone2.txt).
+  Same run, ipsw boot: Apple tap at 163 s still did NOT open apple.com (apple-later.png = Start Page, bottom bar shows an
+  "Edit" pill instead of the address field; cause unverified); lazy=on boot's tap did change the screen. NEXT: read the
+  phone2 result; then look at why the tap is ignored under ipsw.
 - 2026-12-21 STEP 1 (phone install list) c6805b9 pushed: docs/phone-keep-files.txt (6566 files, 683.9 MiB = run 50877908573
   read-files minus other apps' containers and /Applications except CheckerBoard) + tools/trim-root.py (empties every other
   file as a sparse same-size file before boot) + lazy-boot matrix entry {lazy: phone} + `settle safari-icons 30` before the

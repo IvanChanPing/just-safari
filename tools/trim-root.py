@@ -6,18 +6,21 @@
 # Every regular file NOT on the list keeps its name and size but loses its bytes (truncated to 0 and back to its size:
 # a sparse file, no disk blocks), so nothing iOS only stats goes missing and only listed files hold data. The shared cache
 # directory is skipped (lazy pieces come from the filler). Folder names that look like UUIDs match any UUID, because an
-# install names app containers anew each time. Prints what it emptied and the root's real disk use before and after.
+# install names app containers anew each time; containermanagerd's
+# deleting.XXXXXX folders likewise match any suffix. Prints what it emptied and the root's real disk use before and after.
 import os
 import re
 import subprocess
 import sys
 
 UUID = re.compile(r"^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$")
+# containermanagerd parks containers in System/Dead/deleting.<6 random chars> (run 50896386710 read 43 metadata plists there)
+DELETING = re.compile(r"^deleting\.[0-9A-Za-z]{6}$")
 CACHE = "private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld"
 
 
 def norm(rel):
-    return "/".join("*" if UUID.match(p) else p for p in rel.split("/"))
+    return "/".join("*" if UUID.match(p) else "deleting.*" if DELETING.match(p) else p for p in rel.split("/"))
 
 
 def du(path):
