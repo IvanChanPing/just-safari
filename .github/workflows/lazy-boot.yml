@@ -119,9 +119,14 @@ jobs:
             # no Home Screen: fwprep -shell checkerboard made Safari CheckerBoard's primary app and set
             # remoteSetupCompleted, so CheckerBoard opens Safari by itself (justsafari.go); then the same
             # Apple favorite tap as the SpringBoard path
+            # wait for the MobileSafari process first: the boot logo's change alone ended "settle" at 11 s and the tap
+            # missed (run 50837967887)
+            ws=$(date +%s); until docker exec idroid sh -c "grep -qx MobileSafari /proc/[0-9]*/comm" 2>/dev/null; do
+              [ $(( $(date +%s) - ws )) -ge 300 ] && break; sleep 3; done
+            echo "MobileSafari process at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
             settle safari 180; snap safari
             timeout 40 $P tap 0.133 0.604 >/dev/null 2>&1; echo "tapped Apple favorite at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
-            settle apple 120; snap apple
+            settle apple 120; snap apple; settle apple-later 90; snap apple-later
           elif [ $sb = 1 ]; then
             settle home 180; snap home
             timeout 40 $P tap 0.385 0.935 >/dev/null 2>&1; echo "tapped Safari at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
@@ -131,7 +136,7 @@ jobs:
           fi
           docker logs idroid > out/ikernel.log 2>&1 || true
           docker stop -t 10 idroid > /dev/null 2>&1 || true
-          grep -q MobileSafari out/ps-safari.txt 2>/dev/null && echo "MobileSafari ran" | tee -a out/timeline.txt || echo "MobileSafari did not run" | tee -a out/timeline.txt
+          cat out/ps-*.txt 2>/dev/null | grep -q MobileSafari && echo "MobileSafari ran" | tee -a out/timeline.txt || echo "MobileSafari did not run" | tee -a out/timeline.txt
       - name: What the lazy cache filled
         if: always()
         run: |
