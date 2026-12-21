@@ -1,6 +1,13 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 SLICE 4 started (owner "keep goin"). Mapped (read): app FirmwareInstall.java runs libfwprep.so install
+  -remote-ipsw (no -shell yet); install.go remote path keeps ONLY Safari.app, usr/lib/dyld, sbin/launchd, System/Cryptexes/OS
+  and the main cache file (line ~405 Walk) -> NOT bootable (no frameworks/daemons). So the phone also needs the System-volume
+  files the boot reads. 7a41f7d: lazy-boot ipsw variant now resets atime, then lists every non-cache file read
+  (out/read-files.txt, totals + top folders in summary). tools/ci-lazy-boot.sh (4bf2f74) running it (log
+  tmp/ci-run-7a41f7d.txt). NEXT: total = that list + ~2 GB cache pieces vs the 3 GB phone; then phone install = that list
+  (remote keep list) + lazy cache placeholders + cachefill started by Kernel.java before ikernel + -shell checkerboard.
 - 2026-12-21 SLICE 3 PASSED, run 50858709266 (1f18902), screenshots viewed: lazy=ipsw (NO .full anywhere, every piece from
   `fwprep cachefill` -> Apple IPSW by range): CheckerBoard 55 s (vs 5 s with .full), MobileSafari 131 s, Apple tap 150 s ->
   apple.com FULLY LOADED (apple-later.png). 8041 fills, 0 fd races, 0 EFAULT, 0 filler errors, filler avg 46 ms / max 2054 ms
