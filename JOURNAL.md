@@ -10,8 +10,12 @@
   EFAULT note in the 3 host() helpers. VERIFIED: Android arm64 ikernel compiles (NDK 29.0.14206865, scripts/build.sh);
   bionic declares copy_file_range only from API 34, so the raw syscall is used. Workflow .github/workflows/lazy-boot.yml:
   our image, full install, lazy=on vs lazy=off, SpringBoard + Safari + apple.com, pieces.txt/summary.txt.
-  NEXT: read the lazy-boot run (on vs off). Pass = SpringBoard + MobileSafari with lazy=on; then slice 2/3 (filler
-  from the IPSW by range). NOT on the phone.
+  RUN 50800816084: BOTH on and off failed the same way (launchd host fault at 0x18045d000). VERIFIED cause
+  (ikernel.log + install.go:384): my 2026-12-20 "keep only Safari/dyld/launchd/main cache" Walk ran on EVERY install,
+  deleting the subcaches and the root markers, so docker/entrypoint.sh saw "rootfs not initialized", re-downloaded
+  and reinstalled at boot (wiping the lazy conversion: 0 lazy lines). Fix: that Walk only when -remote-ipsw. Workflow
+  now checks markers + cache count after install and flags a boot-time reinstall. Lazy code itself NOT yet exercised.
+  NEXT: rerun lazy-boot on the fix. Pass = SpringBoard + MobileSafari with lazy=on. NOT on the phone.
 - 2026-12-21 OWNER: "Do" the rewrite (lazy shared cache) + consider Safari engine alone in our browser. Plan: docs/lazy-cache-plan.md
   (design, unknowns U1-U4, slices 1-4). NEXT: slice 1 = ikernel lazy mapping (PROT_NONE chunks + SIGSEGV fill from a full
   local copy), boot on the arm runner to SpringBoard.

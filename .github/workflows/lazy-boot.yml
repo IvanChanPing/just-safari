@@ -57,6 +57,9 @@ jobs:
             'fwprep install -local-ipsw -firmware /data/firmware -root /data/root -ikernel /usr/local/bin/ikernel -device iPhone14,7 < /data/firmware/fw.ipsw' \
             2>&1 | grep -v '^progress ' | tail -30 | tee out/install.log
           rm -f "$D/firmware/fw.ipsw"; df -h "$D" | tee -a out/install.log
+          # the boot's entrypoint reinstalls when these markers are missing (run 50800816084): check before booting
+          sudo test -f "$D/root/.system-volume" && sudo test -f "$D/root/private/var/.data-volume" || { echo "::error::root markers missing"; exit 1; }
+          echo "cache files: $(sudo ls "$D/root/$CACHE" | grep -c '^dyld_shared_cache_arm64e')" | tee -a out/install.log
       - name: Make the shared cache lazy (lazy=on)
         if: matrix.lazy == 'on'
         run: |
@@ -115,6 +118,8 @@ jobs:
         if: always()
         run: |
           {
+            grep -q 'rootfs not initialized' out/ikernel.log 2>/dev/null && echo "ERROR: the boot reinstalled iOS (root markers gone)"
+            echo "lazy files mapped: $(grep -c 'lazycache: .* is lazy' out/ikernel.log 2>/dev/null)"
             echo "fills logged: $(grep -c 'lazycache: fill ' out/ikernel.log 2>/dev/null)"
             echo "EFAULT notes: $(grep -c 'lazycache: a host system call failed with EFAULT' out/ikernel.log 2>/dev/null)"
             grep -m 20 -E 'lazycache: (cannot|no source|copying|SIGBUS|more than)' out/ikernel.log 2>/dev/null
