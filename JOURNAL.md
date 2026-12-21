@@ -1,6 +1,15 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 RUN 50911801116 (idle fix): PROVEN on CI, screenshots viewed. Panel stays on; taps 34-73 s after Safari changed
+  the screen in 3/3 boots; ipsw boot = apple.com fully loaded. lazy=phone (list fc02d1d): full Start Page with favorites (so
+  the empty page was the idle blank), then after the Apple tap MobileSafari DIED: host fault signal 11 pc=lr=addr 0x40000,
+  then CheckerBoard brk pc 0x187eefa30, screen white. apple.com NOT yet loaded with the trimmed root. 958 emptied files read
+  in that boot (tmp/phone4-missing.txt, mostly framework Info.plists); cause of the crash not known. Sample of 1; the full
+  ipsw boot had a different MobileSafari crash in 50900640113 (brk 0x19b23815c).
+  Owner OK'd force-push: lazy-cache messages rewritten without the Claude co-author line, same files: 53c294a->8ce4682,
+  fc02d1d->a0b561e, 84c04ac->e880bf1 (old tip: local branch backup/lazy-cache-before-trailer-strip).
+  NEXT: root cause of the pc 0x40000 crash (repeat the phone boot; is it the trim or ikernel?).
 - 2026-12-21 TAP PROBLEM = CheckerBoard's 30 s IDLE BLANK (read in REA, rea/checkerboard/evidence *idle-*, *idle2-*):
   CBIdleSleepManager -init / -resetIdleTimerAndUndim: set AWAttentionAwareness timeout 30.0 s -> handler 0x100024634 ->
   -dimDisplay 0x100025164 (backlight 0, HID UI locked, _screenBlanked). iDroid's SBDontLockEver covers SpringBoard only.
