@@ -1,6 +1,17 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 RUN 50854086408 (c206e7a) VERIFIED (screenshots viewed, tmp/lazy-boot-50854086408):
+  * checkerboard + OUR ikernel + lazy=on: CheckerBoard 5 s, MobileSafari 47 s, Apple favorite tap at 56 s -> apple.com FULLY
+    LOADED (apple.png/apple-later.png: "Last-minute gifts", iPhone section, address bar apple.com). No Home Screen.
+    Pieces filled 1767.1 MiB (vs 2180 springboard), 167 jobs kept, 0 fd races, 0 EFAULT, no host faults.
+    => problem A was only the earlier tap timing; problem B does NOT reproduce under CheckerBoard.
+  * upstream ikernel control (lazy off, springboard): apple.com loaded too.
+  * springboard + our ikernel: black screen, MobileSafari never ran (home settle 130 s, Safari tap at 136 s) - Home Screen
+    path only, not the target; left open.
+  Close-button tap (closex) changed nothing because the page was already apple.com (no Start Page card) - not a touch test.
+  NEXT (big): slice 2/3 of docs/lazy-cache-plan.md = fill pieces from Apple's IPSW over HTTP instead of FILE.full, so the
+  phone only stores what is touched (~1.8 GB for CheckerBoard+Safari+apple.com); then the phone build (-shell checkerboard).
 - 2026-12-21 RUN 50851381048 (bea3d0a) VERIFIED: CheckerBoard boot: MobileSafari up at 75 s, Start Page drawn (real
   favicons), Apple-favorite tap at 102 s changed NOTHING (apple/apple-later shots identical to safari.png, clock 4:59 in all)
   -> problem A: touches not acting under CheckerBoard (or display frozen) - unverified which. Springboard boot: tap opened a
