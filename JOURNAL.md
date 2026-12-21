@@ -1,6 +1,11 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 STEP 1 (phone install list) c6805b9 pushed: docs/phone-keep-files.txt (6566 files, 683.9 MiB = run 50877908573
+  read-files minus other apps' containers and /Applications except CheckerBoard) + tools/trim-root.py (empties every other
+  file as a sparse same-size file before boot) + lazy-boot matrix entry {lazy: phone} + `settle safari-icons 30` before the
+  Apple tap. tools/ci-lazy-boot.sh running in background (log tmp/ci-run-phone.txt). NEXT: read lazy-boot-phone-checkerboard-ours
+  (trim-root.txt, root disk use, apple-later.png): page loads = list is enough; then slice 4 phone install with that list.
 - 2026-12-21 RUN 50877908573 (7a41f7d, via tools/ci-lazy-boot.sh, exit 0) lazy=ipsw MEASURED (atime self-check OK):
   non-cache files iOS read = 8470 files 1269.2 MiB; iOS wrote 2864 files 323.7 MiB; cache pieces 1978.4 MiB (1970 served,
   3384 MiB fetched). Read split: other apps' bundles in private/var/containers 444.8 MiB (Maps 75.6, Freeform 42, Music 40.6,
