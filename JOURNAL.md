@@ -1,6 +1,17 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 RUN 50877908573 (7a41f7d, via tools/ci-lazy-boot.sh, exit 0) lazy=ipsw MEASURED (atime self-check OK):
+  non-cache files iOS read = 8470 files 1269.2 MiB; iOS wrote 2864 files 323.7 MiB; cache pieces 1978.4 MiB (1970 served,
+  3384 MiB fetched). Read split: other apps' bundles in private/var/containers 444.8 MiB (Maps 75.6, Freeform 42, Music 40.6,
+  Journal, Health, Weather...: read by app registration, not by Safari), /Applications except CheckerBoard 140.5 MiB
+  (MobilePhone, MomentsUIService, DiagnosticsService plug-ins...), rest (Safari, frameworks, daemons, data) 683.9 MiB.
+  Biggest single files: SFSymbols CoreGlyphs Assets.car 104.6 MiB, locationd 38.4, icudt78l.dat 34.4.
+  ESTIMATE (not measured as a whole): phone = 684 MiB files + ~1.98 GB cache + ~0.32 GB iOS writes ~= 2.9-3.0 GB if the other
+  apps are not installed -> right at the 3 GB limit. This run's apple.com tap did NOT load the page (apple-later.png = Start
+  Page with placeholder "A"; tap at 159 s, 8 s after MobileSafari): tap timing flaky under ipsw (run 50858709266 did load).
+  NEXT: (1) phone install list = read-files minus other apps/Applications; (2) cut cache further (fewer daemons under
+  CheckerBoard, e.g. locationd/bluetoothd/identityservicesd if Safari runs without them); (3) wait for page-ready before tap.
 - 2026-12-21 SLICE 4 started (owner "keep goin"). Mapped (read): app FirmwareInstall.java runs libfwprep.so install
   -remote-ipsw (no -shell yet); install.go remote path keeps ONLY Safari.app, usr/lib/dyld, sbin/launchd, System/Cryptexes/OS
   and the main cache file (line ~405 Walk) -> NOT bootable (no frameworks/daemons). So the phone also needs the System-volume
