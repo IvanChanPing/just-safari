@@ -25,7 +25,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lazy: [on, off]
+        lazy: [on]
+        # springboard: the usual Home Screen boot; checkerboard: hw.osenvironment=diagnostics, where launchd starts
+        # CheckerBoard instead of SpringBoard (24B156 launchd.plist), i.e. no Home Screen
+        shell: [springboard, checkerboard]
     env:
       D: ${{ github.workspace }}/work
       IMG: just-safari-idroid
@@ -76,6 +79,11 @@ jobs:
           echo "lazy files: $n, $total bytes ($(( total >> 20 )) MiB) in $(ls -d *.pieces | wc -l) piece folders" | tee "$GITHUB_WORKSPACE/out/lazy.txt"
           sudo du -sh . | tee -a "$GITHUB_WORKSPACE/out/lazy.txt"
           ls | head -8
+      - name: Diagnostics boot environment (shell=checkerboard)
+        if: matrix.shell == 'checkerboard'
+        run: |
+          sudo mkdir -p "$D/root/System/Library/Caches/idroid"
+          echo diagnostics | sudo tee "$D/root/System/Library/Caches/idroid/osenvironment"
       - name: Boot iOS, open Safari, load apple.com
         run: |
           P="python3 tools/panel.py"
@@ -97,14 +105,18 @@ jobs:
           }
           docker run -d --name idroid --platform linux/arm64 --security-opt seccomp=unconfined \
             -p 127.0.0.1:27042:27042 -v "$D:/data" -v "$PWD/guest/idroid-dns:/opt/idroid/guest/idroid-dns:ro" "$IMG"
-          t0=$(date +%s); sb=0
+          t0=$(date +%s); sb=0; SHELLP=SpringBoard; [ "${{ matrix.shell }}" = checkerboard ] && SHELLP=CheckerBoard
           while [ $(( $(date +%s) - t0 )) -lt $(( ${{ inputs.boot_minutes || 20 }} * 60 )) ]; do
             docker ps -q -f name=idroid | grep -q . || { echo "container exited after $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt; break; }
-            docker exec idroid sh -c 'grep -qx SpringBoard /proc/[0-9]*/comm' 2>/dev/null && { sb=1; break; }
+            got=$(docker exec idroid sh -c "grep -xhE 'SpringBoard|CheckerBoard' /proc/[0-9]*/comm" 2>/dev/null | head -1)
+            [ -n "$got" ] && { echo "shell that started: $got" | tee -a out/timeline.txt; [ "$got" = "$SHELLP" ] && sb=1; break; }
             sleep 5
           done
-          echo "SpringBoard=$sb after $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
-          if [ $sb = 1 ]; then
+          echo "$SHELLP=$sb after $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+          if [ $sb = 1 ] && [ $SHELLP = CheckerBoard ]; then
+            # no Home Screen: record what CheckerBoard shows and what runs (opening Safari from it comes next)
+            settle shell 180; snap shell; settle shell-later 120; snap shell-later
+          elif [ $sb = 1 ]; then
             settle home 180; snap home
             timeout 40 $P tap 0.385 0.935 >/dev/null 2>&1; echo "tapped Safari at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
             settle safari 120; snap safari
@@ -119,6 +131,7 @@ jobs:
         run: |
           {
             grep -q 'rootfs not initialized' out/ikernel.log 2>/dev/null && echo "ERROR: the boot reinstalled iOS (root markers gone)"
+            grep -m1 'hw.osenvironment is' out/ikernel.log 2>/dev/null
             echo "lazy files mapped: $(grep -c 'lazycache: .* is lazy' out/ikernel.log 2>/dev/null)"
             echo "fills logged: $(grep -c 'lazycache: fill ' out/ikernel.log 2>/dev/null)"
             echo "fd races caught: $(grep -c "lazycache: fd race" out/ikernel.log 2>/dev/null)"
@@ -128,7 +141,7 @@ jobs:
           } | tee out/summary.txt
           if [ "${{ matrix.lazy }}" = on ]; then
             cd "$D/root/$CACHE"
-            sudo find . -path './*.pieces/*' -type f -size +0 -printf '%h %f %s\n' | sort > "$GITHUB_WORKSPACE/out/pieces.txt"
+            sudo find . -path './*.pieces/*' -type f ! -name size -size +0 -printf '%h %f %s\n' | sort > "$GITHUB_WORKSPACE/out/pieces.txt"
             cd "$GITHUB_WORKSPACE"
             awk '{n++; b+=$3} END {printf "pieces filled on disk: %d, %.1f MiB\n", n, b/1048576}' out/pieces.txt | tee -a out/summary.txt
             awk '{print $1}' out/pieces.txt | sort | uniq -c | sort -rn | head -20 | tee -a out/summary.txt
@@ -136,5 +149,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: lazy-boot-${{ matrix.lazy }}
+          name: lazy-boot-${{ matrix.lazy }}-${{ matrix.shell }}
           path: out/

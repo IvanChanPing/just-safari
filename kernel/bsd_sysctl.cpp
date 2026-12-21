@@ -10,7 +10,9 @@
 #include <sys/uio.h>
 #include <unistd.h>
 
+#include <fcntl.h>
 #include <pthread.h>
+#include <mutex>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -70,6 +72,25 @@ int64_t memsize() {
 }
 
 Value str(const char* s) { return {T::kStr, s}; }
+
+// hw.osenvironment's value (see the table): read once per process from the root's
+// /System/Library/Caches/idroid/osenvironment, first word only; "" when there is no file.
+const char* os_environment() {
+  static char env[32];
+  static std::once_flag once;
+  std::call_once(once, [] {
+    char hp[path::kMax];
+    if (path::resolve("/System/Library/Caches/idroid/osenvironment", true, hp) != 0) return;
+    const int fd = open(hp, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return;
+    const ssize_t n = read(fd, env, sizeof env - 1);
+    close(fd);
+    env[n > 0 ? n : 0] = 0;
+    env[strcspn(env, " \t\r\n")] = 0;
+    if (env[0]) logf("ikernel: hw.osenvironment is \"%s\" (%s)", env, hp);
+  });
+  return env;
+}
 Value i32(int64_t v) { return {T::kI32, nullptr, v}; }
 Value i64(int64_t v) { return {T::kI64, nullptr, v}; }
 
@@ -138,7 +159,11 @@ const Entry kEntries[] = {
     {"kern.bootargs", {0}, [] { return str(""); }},
     {"kern.osbuildconfig", {0}, [] { return str("user"); }},
     {"kern.dyld_flags", {0}, [] { return i64(0); }},
-    {"hw.osenvironment", {0}, [] { return str(""); }},
+    // Just Safari: the boot environment comes from /System/Library/Caches/idroid/osenvironment (one word),
+    // "" without it. "diagnostics" makes launchd start CheckerBoard instead of SpringBoard: in the 24B156
+    // launchd.plist com.apple.SpringBoard has LimitLoadFromHardware osenvironment [device-recovery,
+    // diagnostics] and com.apple.checkerboard LimitLoadToHardware [diagnostics] (no Home Screen).
+    {"hw.osenvironment", {0}, [] { return str(os_environment()); }},
     {"hw.target", {0}, [] { return str(loader::is_macos() ? "J313AP" : identity::get().board); }},
     {"hw.jetsam_properties_product_type", {0}, [] { return str(loader::is_macos() ? "J313" : identity::get().target_type); }},
     {"hw.ephemeral_storage", {0}, [] { return i32(0); }},
