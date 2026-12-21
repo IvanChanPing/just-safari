@@ -15,7 +15,18 @@
   deleting the subcaches and the root markers, so docker/entrypoint.sh saw "rootfs not initialized", re-downloaded
   and reinstalled at boot (wiping the lazy conversion: 0 lazy lines). Fix: that Walk only when -remote-ipsw. Workflow
   now checks markers + cache count after install and flags a boot-time reinstall. Lazy code itself NOT yet exercised.
-  NEXT: rerun lazy-boot on the fix. Pass = SpringBoard + MobileSafari with lazy=on. NOT on the phone.
+  RUN 50803897189 (83c91c3), VERIFIED from artifacts (tmp/lazy-boot-50803897189): lazy=on and lazy=off behave the
+  same. Both: SpringBoard after 5 s, Home Screen drawn (home.png), MobileSafari process ran, and BOTH end back on the
+  Home Screen in apple.png (lazy=on safari.png is all black). So Safari not staying open is NOT the lazy cache: the
+  control does it too (open item; run 50418455482 with upstream's image did load apple.com).
+  Lazy numbers: 82 lazy files (5959 MiB); 3278 pieces filled = 3240 MiB on disk; 2886 by faults, 392 by ikernel's own
+  reads (pc 0). By kind: text 2427, data 523, linkedit 174, readonly 154. Hot fault pcs: 0x18041aac8 (566 fills),
+  0x180417068 (468), 0x1804170e0 (174) = a few cache functions sweep many pieces. EFAULT notes 0.
+  Open items: "copying .07 piece 52 failed: Bad file descriptor" (once); "SIGBUS at 0x1dea52068 (pc = addr) in .23
+  piece 102, which is full" (twice, that process then died).
+  CONCLUSION: the mechanism boots iOS, but a full Home Screen boot touches 3.2 GB at 1 MiB granularity: too big for
+  3 GB. NEXT: (1) name the hot pcs 0x18041aac8 / 0x180417068 (which cache image, what loop) and the two open items;
+  (2) smaller pieces / Safari-only boot (no Home Screen) to cut the touched set. NOT on the phone.
 - 2026-12-21 OWNER: "Do" the rewrite (lazy shared cache) + consider Safari engine alone in our browser. Plan: docs/lazy-cache-plan.md
   (design, unknowns U1-U4, slices 1-4). NEXT: slice 1 = ikernel lazy mapping (PROT_NONE chunks + SIGSEGV fill from a full
   local copy), boot on the arm runner to SpringBoard.
