@@ -1,6 +1,15 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 RUN 50851381048 (bea3d0a) VERIFIED: CheckerBoard boot: MobileSafari up at 75 s, Start Page drawn (real
+  favicons), Apple-favorite tap at 102 s changed NOTHING (apple/apple-later shots identical to safari.png, clock 4:59 in all)
+  -> problem A: touches not acting under CheckerBoard (or display frozen) - unverified which. Springboard boot: tap opened a
+  page but BLANK (problem B, also seen in earlier runs). Only diff vs the pages-loading measure run 50520448459
+  (idroid-safari.yml) that matters: that run booted UPSTREAM's image (ghcr.io/tiann/idroid:latest); our kernel/ differs from
+  the v0.11.0 import only by lazycache + osenvironment. guest/idroid-dns IS provided in lazy-boot (release APK).
+  c206e7a pushed: matrix adds {lazy off, springboard, boot upstream} (our fwprep root, upstream ikernel) as the blank-page
+  control; CheckerBoard path taps the Start Page close button (0.888,0.164) + closex shot. Artifact names now end -ours/-upstream.
+  NEXT: read that run: page in upstream and not ours -> our ikernel build; closex unchanged -> touch routing under CheckerBoard.
 - 2026-12-21 (goal "do all") bea3d0a pushed: CheckerBoard path waits for the MobileSafari process before tapping Apple,
   extra apple-later shot, "MobileSafari ran" counts all ps-*.txt. Run 50837967887 facts: springboard apple.png = Safari
   window with BLANK page; its only host fault = MobileSafari "pc 0 lr 0 addr 0" (old pc 0x42a1cc gone); checkerboard boot
