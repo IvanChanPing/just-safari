@@ -1,6 +1,12 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 SLICE 2 started: tools/fwprep/cachepiece.go = preparePiece (one piece from the RAW file: slide v5 per page,
+  tpidrro, rewriteImage sections from each image's load commands found via the main cache's image table at 0x1c0,
+  emptySlotCheck/stubs with neighbour words read from raw, code patches) + `fwprep cachepiece-check -remote-ipsw URL -work DIR
+  FILE...` (raw copy from Apple's IPSW, whole-file prepareCacheFile vs every 256 KiB piece, default and all-on Options, also
+  compares image headers found by 4 KiB scan vs image table). vet + build pass (with-apfs.sh, -buildvcs=false). RUNNING on the
+  box: tmp/cachepiece-work/check.log (main, .01, .20). NEXT: read it; 0 differing bytes = slice 2 pass.
 - 2026-12-21 RUN 50854086408 (c206e7a) VERIFIED (screenshots viewed, tmp/lazy-boot-50854086408):
   * checkerboard + OUR ikernel + lazy=on: CheckerBoard 5 s, MobileSafari 47 s, Apple favorite tap at 56 s -> apple.com FULLY
     LOADED (apple.png/apple-later.png: "Last-minute gifts", iPhone section, address bar apple.com). No Home Screen.

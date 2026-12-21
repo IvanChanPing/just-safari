@@ -50,6 +50,8 @@ func main() {
 		err = macAppsCmd(os.Args[2:])
 	case "cache":
 		err = cacheCmd(os.Args[2:])
+	case "cachepiece-check": // Just Safari lazy cache, slice 2 (cachepiece.go)
+		err = cachePieceCheck(os.Args[2:])
 	case "camera":
 		err = cameraCmd(os.Args[2:])
 	case "registry":
