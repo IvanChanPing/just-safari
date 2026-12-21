@@ -414,8 +414,9 @@ func cachePieceCheck(args []string) error {
 	remote := fl.String("remote-ipsw", "", "the IPSW's URL")
 	work := fl.String("work", "", "directory for the raw and prepared copies")
 	piece := fl.Uint64("piece", 262144, "piece size")
+	list := fl.Bool("list", false, "only list every cache file's size and slide mappings (headers only)")
 	fl.Parse(args)
-	if *remote == "" || *work == "" || fl.NArg() == 0 {
+	if *remote == "" || *work == "" || (fl.NArg() == 0 && !*list) {
 		return fmt.Errorf("usage: fwprep cachepiece-check -remote-ipsw URL -work DIR FILE...")
 	}
 	fw := firmwares[phoneDevice]
@@ -468,6 +469,43 @@ func cachePieceCheck(args []string) error {
 			return "", err
 		}
 		return path, os.Rename(path+".part", path)
+	}
+	if *list {
+		dir, err := vol.Lookup(iosCacheDir)
+		if err != nil {
+			return err
+		}
+		ents, err := vol.ReadDirID(dir.ID)
+		if err != nil {
+			return err
+		}
+		for _, e := range ents {
+			if !strings.HasPrefix(e.Name, "dyld_shared_cache_arm64e") || discardCacheFile(e.Name) {
+				continue
+			}
+			f, err := vol.OpenFileID(e.ID)
+			if err != nil {
+				return err
+			}
+			n := min(int64(0x10000), f.Size)
+			hdr := make([]byte, n)
+			if _, err := f.ReadAt(hdr, 0); err != nil && err != io.EOF {
+				return err
+			}
+			if !strings.HasPrefix(string(hdr[:7]), "dyld_v1") {
+				fmt.Printf("%s %d not a cache\n", e.Name, f.Size)
+				continue
+			}
+			sl, err := pieceMappings(hdr, uint64(f.Size), true)
+			withInfo := 0
+			for _, m := range sl {
+				if m.sfsize != 0 {
+					withInfo++
+				}
+			}
+			fmt.Printf("%s %d slide-mappings %d err %v\n", e.Name, f.Size, withInfo, err)
+		}
+		return nil
 	}
 	mainRaw, err := copyOut("dyld_shared_cache_arm64e")
 	if err != nil {
@@ -553,8 +591,16 @@ func cachePieceCheck(args []string) error {
 					}
 				}
 			}
-			fmt.Printf("%s %+v: %d bytes, %d pieces, images scanned %d / from table %d, differing pieces %d, bytes %d\n",
-				name, o, size, (size+*piece-1) / *piece, scanned, tabled, diffPieces, diffBytes)
+			patched := 0
+			for _, p := range activePatches {
+				for _, m := range meta.plain {
+					if p.cpuSubcache == "" && p.addr >= m.addr && p.addr < m.addr+m.size {
+						patched++
+					}
+				}
+			}
+			fmt.Printf("%s %+v: %d bytes, %d pieces, slide mappings %d, code patches here %d, images scanned %d / from table %d, differing pieces %d, bytes %d\n",
+				name, o, size, (size+*piece-1) / *piece, len(meta.slide), patched, scanned, tabled, diffPieces, diffBytes)
 			if diffPieces > 0 || scanned != tabled {
 				bad++
 			}

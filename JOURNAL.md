@@ -1,6 +1,14 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 SLICE 2 PASSED (box, tmp/cachepiece-work/check{,2,3}.log): preparePiece == whole-file preparation, 0 differing
+  bytes, default AND all-on Options, 14 files: main, .01 .02 .03 .05 .11 .13 .20 .28 .44 .62 and the ONLY three files with slide
+  info (.25/.54/.79.dylddata, 6 slide mappings each; found with `cachepiece-check -list`, headers only). Code patches covered
+  (.03 x2, .11, .13). Image table (main 0x1c0, 4766 images) == 4 KiB scan in every file (26..512 images). Remote fetch for the
+  check: 1666 range requests, ~497 MB (whole raw files, for the check only).
+  NEXT = slice 3: a filler that serves pieces from the IPSW (cachepiece meta + preparePiece over the remote APFS file) to
+  ikernel's lazycache instead of FILE.full (lazycache.cpp fill() currently copy_file_range from FILE.full), then CI boot
+  with no local full cache: CheckerBoard + Safari + apple.com, report bytes fetched/stored.
 - 2026-12-21 SLICE 2 started: tools/fwprep/cachepiece.go = preparePiece (one piece from the RAW file: slide v5 per page,
   tpidrro, rewriteImage sections from each image's load commands found via the main cache's image table at 0x1c0,
   emptySlotCheck/stubs with neighbour words read from raw, code patches) + `fwprep cachepiece-check -remote-ipsw URL -work DIR
