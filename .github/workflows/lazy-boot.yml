@@ -57,7 +57,7 @@ jobs:
         run: |
           set -o pipefail
           time docker run --rm --platform linux/arm64 -v "$D:/data" --entrypoint sh "$IMG" -c \
-            'fwprep install -local-ipsw -firmware /data/firmware -root /data/root -ikernel /usr/local/bin/ikernel -device iPhone14,7 < /data/firmware/fw.ipsw' \
+            'fwprep install -local-ipsw -shell ${{ matrix.shell }} -firmware /data/firmware -root /data/root -ikernel /usr/local/bin/ikernel -device iPhone14,7 < /data/firmware/fw.ipsw' \
             2>&1 | grep -v '^progress ' | tail -30 | tee out/install.log
           rm -f "$D/firmware/fw.ipsw"; df -h "$D" | tee -a out/install.log
           # the boot's entrypoint reinstalls when these markers are missing (run 50800816084): check before booting
@@ -79,11 +79,12 @@ jobs:
           echo "lazy files: $n, $total bytes ($(( total >> 20 )) MiB) in $(ls -d *.pieces | wc -l) piece folders" | tee "$GITHUB_WORKSPACE/out/lazy.txt"
           sudo du -sh . | tee -a "$GITHUB_WORKSPACE/out/lazy.txt"
           ls | head -8
-      - name: Diagnostics boot environment (shell=checkerboard)
-        if: matrix.shell == 'checkerboard'
+      - name: Boot environment and trim as installed (-shell, justsafari.go)
         run: |
-          sudo mkdir -p "$D/root/System/Library/Caches/idroid"
-          echo diagnostics | sudo tee "$D/root/System/Library/Caches/idroid/osenvironment"
+          sudo cat "$D/root/System/Library/Caches/idroid/osenvironment" 2>/dev/null || echo "(no osenvironment file: Home Screen boot)"
+          sudo head -1 "$D/root/System/Library/xpc/.launchd.justsafari" | tee out/trim.txt
+          sudo grep -cE 'REMOVED' "$D/root/System/Library/xpc/.launchd.justsafari" || true
+          sudo grep -E '	kept	|	core	' "$D/root/System/Library/xpc/.launchd.justsafari" | cut -f3,4 > out/launchd-kept.txt || true
       - name: Boot iOS, open Safari, load apple.com
         run: |
           P="python3 tools/panel.py"

@@ -137,6 +137,7 @@ func install(args []string) error {
 	socket := fl.String("local-ipsw-socket", "", "private Unix socket for IPSW descriptor")
 	remote := fl.String("remote-ipsw", "", "Just Safari: read the IPSW at this URL in place (HTTP ranges) and fetch only the kept files (remoteipsw.go)")
 	remoteExtra := fl.String("remote-extra", "", "Just Safari: more paths to keep, comma separated; System volume paths, or cryptex:<path in the OS cryptex>")
+	shell := fl.String("shell", "springboard", "Just Safari: springboard (the Home Screen) or checkerboard (boot environment diagnostics: CheckerBoard, no Home Screen; justsafari.go)")
 	keep := fl.Bool("keep", false, "keep the images afterwards")
 	device := fl.String("device", phoneDevice, "the device the firmware is for")
 	fl.Parse(args)
@@ -352,6 +353,20 @@ func install(args []string) error {
 	}
 
 	step("data")
+	// The boot environment first: the data step's launchd.plist trim reads it (justSafariKeepFor).
+	switch *shell {
+	case "checkerboard":
+		if err := os.MkdirAll(filepath.Join(*root, filepath.Dir(osEnvironmentPath)), 0o755); err != nil {
+			return err
+		}
+		if err := writeFileAtomic(filepath.Join(*root, osEnvironmentPath), []byte("diagnostics\n")); err != nil {
+			return fmt.Errorf("boot environment: %w", err)
+		}
+	case "springboard":
+		os.Remove(filepath.Join(*root, osEnvironmentPath))
+	default:
+		return fmt.Errorf("-shell %q: springboard or checkerboard", *shell)
+	}
 	if *remote != "" {
 		if err := stageSafari(*root); err != nil {
 			return fmt.Errorf("data volume: %w", err)

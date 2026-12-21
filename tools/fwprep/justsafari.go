@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -27,6 +28,45 @@ func justSafariKeep() []string {
 		l = strings.TrimSpace(l)
 		if l != "" && !strings.HasPrefix(l, "#") {
 			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// osEnvironmentPath: the root's boot environment, the value ikernel answers for sysctl
+// hw.osenvironment (kernel/bsd_sysctl.cpp). "diagnostics" makes launchd start CheckerBoard
+// instead of SpringBoard: in the 24B156 launchd.plist com.apple.SpringBoard is
+// LimitLoadFromHardware osenvironment [device-recovery, diagnostics] and com.apple.checkerboard
+// LimitLoadToHardware [diagnostics]. No Home Screen (lazy-boot run 50817604109).
+const osEnvironmentPath = "System/Library/Caches/idroid/osenvironment"
+
+func justSafariDiagnostics(root string) bool {
+	b, err := os.ReadFile(filepath.Join(root, osEnvironmentPath))
+	return err == nil && strings.TrimSpace(string(b)) == "diagnostics"
+}
+
+// justSafariShellOnly: keep-list names only the Home Screen needs. Under CheckerBoard nothing shows
+// widgets, the wallpaper or Live Activities, yet run 50817604109 saw them all still running:
+// the widget extensions (started by chronod), PosterBoard, liveactivitiesd, Spotlight, the Home
+// Screen's renderer service and News. They go from a diagnostics root's list.
+var justSafariShellOnly = []string{
+	"chronod", "PosterBoard", "liveactivitiesd", "Spotlight", "SBRendererServi", "newsd", "NewsScoringServ",
+	"GeneralMapsWidg", "HealthBalanceWi", "HealthCycleTrac", "HealthMedicatio", "HealthMentalHea",
+	"HomeEnergyWidge", "PrintCenterWidg", "ScreenTimeWidge", "TranslationWidg", "TypeToSiriWidge",
+	"WorldClockWidge",
+}
+
+// justSafariKeepFor: the keep list for this root: without the Home Screen's names, and with
+// CheckerBoard's daemon, when the root boots in the diagnostics environment.
+func justSafariKeepFor(root string) []string {
+	keep := justSafariKeep()
+	if !justSafariDiagnostics(root) {
+		return keep
+	}
+	out := []string{"checkerboardd"}
+	for _, k := range keep {
+		if !slices.Contains(justSafariShellOnly, k) {
+			out = append(out, k)
 		}
 	}
 	return out
@@ -54,7 +94,7 @@ func appexExecutable(root, key string) string {
 var justSafariEnabled = true
 
 func justSafariTrim(root string, doc map[string]any) {
-	keep := justSafariKeep()
+	keep := justSafariKeepFor(root)
 	if !justSafariEnabled || len(keep) == 0 {
 		return
 	}
