@@ -1,6 +1,15 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 RUN 50923114980 (690ca84): lazy=phone PASSED (3/3 with the new list) without 31299 unlisted system folders, but
+  4085 MiB after the boot (cache 1774, kept files + iOS's writes 1336, FOLDERS 933, other 41): 206112 folders Apple ships empty
+  stayed. In the partial local root (tmp/js-shells/root3) 282 of 283 empty folders are NAME.lproj language markers.
+  trim-root.py now removes the empty .lproj of all languages but English/Base. CORRECTION: other apps' bundles (237 MiB) are
+  NOT a possible cut: read-files.txt lists their apparent size, they are already emptied. Real cuts left: ContextKit ~100,
+  locationd 38, iOS's own writes ~290 (IntelligencePlatform 62, Biome 30), and the cache (1774) through fewer daemons.
+  UNKNOWN for the phone: /data on f2fs also spends a 4 KiB block on every file's inode, emptied files and the 24049 cache piece
+  placeholders included; measure on the real file system before promising a size.
+  NEXT: does lazy=phone pass without the .lproj markers, and what is the size?
 - 2026-12-21 RUN 50920152141 (349b346): lazy=phone PASSED again (2/2 with the new list): apple.com + a tap to the Store page,
   no faults in any boot. MEASURED after the boot: 4194 MiB = cache pieces 1777 + kept files 1319 (iOS's own writes included) +
   FOLDERS 1056 (268635 folders x 4 KiB) + other files 41. The xattr-block guess was wrong: emptied files take 0.

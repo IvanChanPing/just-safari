@@ -5,7 +5,8 @@
 #
 # Every regular file NOT on the list keeps its name and size but loses its bytes (truncated to 0 and back to its size:
 # a sparse file, no disk blocks), so a file iOS only stats is still there next to the listed ones and only listed files hold
-# data. System folders left without a listed file are removed with what is in them (drop_folders). The shared cache
+# data. System folders left without a listed file are removed with what is in them (drop_folders), and so are the empty
+# .lproj folders of languages other than English (drop_languages). The shared cache
 # directory is skipped (lazy pieces come from the filler). Folder names that look like UUIDs match any UUID, because an
 # install names app containers anew each time; containermanagerd's
 # deleting.XXXXXX folders likewise match any suffix. Prints what it emptied and the root's real disk use before and after.
@@ -47,6 +48,22 @@ def blocks(root, keep):
             n[kind] = n.get(kind, 0) + 1
             b[kind] = b.get(kind, 0) + st.st_blocks * 512
     return ", ".join(f"{k} {n[k]}: {b[k] / 2**20:.1f} MiB" for k in sorted(n))
+
+
+# The languages whose empty NAME.lproj folders stay: Apple's strings are in .loctable files, and an empty .lproj only says that
+# a bundle has that language. A phone install keeps the phone's language as well (fwprep locale).
+LANGS = re.compile(r"^(Base|English|en([-_].*)?)\.lproj$")
+
+
+def drop_languages(root):
+    """Remove empty .lproj folders of other languages (nearly all of the folders Apple ships empty, 206112 in run 50923114980)."""
+    gone = 0
+    for d, dirs, files in os.walk(root, topdown=False):
+        name = os.path.basename(d)
+        if name.endswith(".lproj") and not dirs and not files and not LANGS.match(name):
+            os.rmdir(d)
+            gone += 1
+    return gone
 
 
 def drop_folders(root, keep):
@@ -114,6 +131,7 @@ def main():
                 os.truncate(p, size)
                 emptied += 1
                 emptied_bytes += size
+    print(f"trim: removed {drop_languages(root)} empty .lproj folders of other languages")
     gone, empty = drop_folders(root, keep)
     print(f"trim: removed {gone} system folders without a listed file; {empty} folders Apple ships empty stay")
     _, used_after = du(root)
