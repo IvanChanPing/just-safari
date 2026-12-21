@@ -120,6 +120,13 @@ jobs:
             fs=$(date +%s); until sudo test -S "$D/root/$CACHE/lazyfill.sock"; do
               [ $(( $(date +%s) - fs )) -ge 300 ] && { echo "filler never listened" | tee -a out/timeline.txt; docker logs filler 2>&1 | tail -20; break; }; sleep 2; done
             echo "filler listening after $(( $(date +%s) - fs )) s" | tee -a out/timeline.txt
+            # what the phone install must hold besides the cache: every file iOS reads. atime 0 everywhere first (the
+            # relatime rule then records the next read, mmap included; idroid-safari.yml measure, run 50520448459)
+            sudo find "$D/root" -xdev -print0 | sudo xargs -0 -n 2000 touch -a -h -d @0
+            f=$(sudo find "$D/root/usr/lib" -maxdepth 1 -type f | head -1); sudo cat "$f" > /dev/null
+            echo "atime self-check: $(sudo stat -c %X "$f") (0 = reads are NOT recorded)" | tee -a out/timeline.txt
+            sudo touch -a -h -d @0 "$f"
+            date +%s > out/t-boot
           fi
           docker run -d --name idroid --platform linux/arm64 --security-opt seccomp=unconfined \
             -p 127.0.0.1:27042:27042 -v "$D:/data" -v "$PWD/guest/idroid-dns:/opt/idroid/guest/idroid-dns:ro" "$BOOTIMG"
@@ -175,6 +182,17 @@ jobs:
             { echo "filler: $(grep -c '+262144 in' out/filler.log 2>/dev/null) pieces served"; grep -E 'cachefill: [0-9]+ pieces' out/filler.log | tail -1
               grep -m 10 -E 'cachefill: .*(err|bad|write)' out/filler.log; grep -m 10 'lazycache: filler' out/ikernel.log
               echo "cache dir on disk: $(sudo du -sh "$D/root/$CACHE" | cut -f1)"; } | tee -a out/summary.txt
+          fi
+          if [ "${{ matrix.lazy }}" = ipsw ]; then
+            # files read during the boot, outside the shared cache (that comes from the filler): the phone install list
+            T0=$(cat out/t-boot)
+            sudo find "$D/root" -xdev -type f -printf '%s %A@ %T@ %P\n' | awk -v t0="$T0" '$2 >= t0 && $4 !~ /com\.apple\.dyld\//' \
+              | sort -k4 > out/read-files.txt
+            awk -v t0="$T0" '{ if ($3 >= t0) { wn++; wb+=$1 } else { rn++; rb+=$1 } }
+              END { printf "system files read (not written by iOS): %d files, %.1f MiB\n", rn, rb/1048576
+                    printf "files iOS wrote: %d, %.1f MiB\n", wn, wb/1048576 }' out/read-files.txt | tee -a out/summary.txt
+            awk -v t0="$T0" '$3 < t0 { split($4,p,"/"); t[p[1]"/"p[2]"/"p[3]]+=$1 }
+              END { for (k in t) printf "%10.1f MiB %s\n", t[k]/1048576, k }' out/read-files.txt | sort -k1,1nr | head -20 | tee -a out/summary.txt
           fi
           if [ "${{ matrix.lazy }}" != off ]; then
             cd "$D/root/$CACHE"
