@@ -25,7 +25,20 @@
   Open items: "copying .07 piece 52 failed: Bad file descriptor" (once); "SIGBUS at 0x1dea52068 (pc = addr) in .23
   piece 102, which is full" (twice, that process then died).
   CONCLUSION: the mechanism boots iOS, but a full Home Screen boot touches 3.2 GB at 1 MiB granularity: too big for
-  3 GB. NEXT: (1) name the hot pcs 0x18041aac8 / 0x180417068 (which cache image, what loop) and the two open items;
+  3 GB. LATER 2026-12-21: hot pcs NAMED (iPhone14,7 main cache image table + iPhone17,1 a2s, same library bases):
+  libobjc prepareMethodLists (566 fills), map_images_nolock (642), load_categories_nolock (88); dyld GenericTrie::find
+  and header reads = per-library start-up reads, each pulling a whole piece. BUG FOUND+FIXED bb35a86: piece fds were
+  low numbers shared with guest fds (close/dup2 race -> EBADF / writes to another file -> MobileSafari pid 208 and
+  AdaptiveMusicControl SIGBUS); now moved to >= fileport::kPrivate + inode check. Piece size per file
+  (FILE.pieces/size); lazy-boot now 256 KiB. Control-run Safari was killed by runningboardd (signal 9): separate issue.
+  RUN 50814020729 on bb35a86, VERIFIED (tmp/lazy-boot-50814020729): lazy=on has 0 lazycache errors, 0 fd races,
+  0 guest faults; 256 KiB pieces: 9021 filled = 2230 MiB (was 3240 MiB at 1 MiB) for Home Screen + Safari.
+  apple.png (lazy=on) shows Safari's own window (bookmarks panel, bottom bar) but a blank page. BOTH on and off
+  log the same MobileSafari "host fault signal 11 pc 0x42a1cc addr 0x60001000" (ikernel's own code, host frame
+  0x42ebb4) = the page-load failure is in our ikernel build, independent of lazy (upstream image loaded apple.com in
+  run 50418455482). NEXT: (a) symbolize pc 0x42a1cc / 0x42ebb4 in our Linux ikernel build (unstripped, from the
+  Dockerfile builder stage) and compare with upstream; (b) Safari-only boot (no Home Screen) to cut the 2.2 GB.
+  OLD NEXT: (1) name the hot pcs (done) and the two open items (done);
   (2) smaller pieces / Safari-only boot (no Home Screen) to cut the touched set. NOT on the phone.
 - 2026-12-21 OWNER: "Do" the rewrite (lazy shared cache) + consider Safari engine alone in our browser. Plan: docs/lazy-cache-plan.md
   (design, unknowns U1-U4, slices 1-4). NEXT: slice 1 = ikernel lazy mapping (PROT_NONE chunks + SIGSEGV fill from a full
