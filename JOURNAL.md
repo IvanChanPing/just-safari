@@ -1,6 +1,37 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 TAP PROBLEM = CheckerBoard's 30 s IDLE BLANK (read in REA, rea/checkerboard/evidence *idle-*, *idle2-*):
+  CBIdleSleepManager -init / -resetIdleTimerAndUndim: set AWAttentionAwareness timeout 30.0 s -> handler 0x100024634 ->
+  -dimDisplay 0x100025164 (backlight 0, HID UI locked, _screenBlanked). iDroid's SBDontLockEver covers SpringBoard only.
+  All boots fit: taps 8-26 s after MobileSafari changed the screen (7/7), taps 26-60 s after never did (5/5). My
+  `safari-icons` wait pushed taps past it. Would hit the phone too (Safari dark after 30 idle s).
+  FIX: justSafariCheckerBoardOpensSafari also turns -dimDisplay's first instruction (0x25164 pacibsp) into ret; test
+  TestCheckerBoardOpensSafariAndStaysOn passes on a synthetic and the real binary (30 bytes differ). lazy-boot.yml now logs
+  the tap's exit code and panel.py's "frame N ... panel on/off", and says NO MobileSafari when the wait times out.
+  HYPOTHESIS (this run tests it): the trimmed boot's empty Start Page was the last frame before the 30 s blank.
+  OPEN: run 50900640113 ipsw: MobileSafari pid 113 died, brk pc 0x19b23815c (lr 0x19a5ee4a4), seen once; cloudd SIGBUS on
+  full piece .50/252 (ipsw + phone boots). Commits 53c294a + fc02d1d were pushed WITH a Claude co-author line (owner rule:
+  none on GitHub); removing it needs a force-push = ask owner.
+- 2026-12-21 RUN 50900640113 (fc02d1d): lazy=phone -> MobileSafari RUNS (ps), CheckerBoard 141 s, Safari 224 s. trim kept
+  8217 files 793 MiB, root on disk 1828 MiB before boot (cache pieces incl.); after boot pieces 1978 MiB, iOS wrote 248 MiB.
+  Screen (apple-later.png viewed): Safari toolbars drawn but page area EMPTY (no Start Page / favorites) and the address
+  field is missing from the bottom bar. Emptied files read this run (tmp/phone3-missing.txt, 52): other apps' main
+  executables in private/var/containers (Maps, Freeform, Music... read in the ipsw runs too) + a few small AppPlaceholders
+  SharedWebCredentials json / FileProvider override Info.plist / MessageSecurity plists. Which one blanks the Start Page is
+  NOT known. ALSO: in this run the Apple tap changed nothing in ALL 3 boots (lazy=on shots byte-identical 424697 B), so the
+  tap step itself is unreliable now and can't prove page loads. cloudd SIGBUS on full piece .50/252 again (both runs).
+  NEXT: (a) fix the tap step (it is the test's eyes); (b) find what the blank Start Page needs (compare phone vs ipsw
+  read-files of MobileSafari / com.apple.Safari* paths).
+- 2026-12-21 RUN 50896386710 (53c294a, dispatched: docs/ pushes don't trigger lazy-boot.yml -> use --dispatch): lazy=phone
+  got past launchd (CheckerBoard up 76 s) but MobileSafari NEVER launched (no MobileSafari in any ps-*.txt; screen blank
+  white; the "MobileSafari process at 378 s" timeline line is printed even when its wait loop times out = misleading).
+  262 files read there had been emptied: 213 /Applications/*/Info.plist, InputUI, 43 containermanagerd
+  System/Dead/deleting.<random>/*/metadata plists (hypothesis: containermanagerd reaped other apps' containers whose
+  metadata we emptied). Also cloudd SIGBUS on a full cache piece (.50 piece 252; not Safari, unexplained). trim: kept 6536
+  files 650 MiB, root on disk 1680 MiB before boot. FIX fc02d1d: keep every read /Applications file + other apps' read
+  bundle files < 64 KiB (6.7 MiB) -> 13167 list lines; trim-root wildcards deleting.XXXXXX. Run via --dispatch, log
+  tmp/ci-run-phone3.txt. NEXT: read phone3 result (MobileSafari in ps? apple.com?).
 - 2026-12-21 RUN 50892518809 (c6805b9): lazy=phone FAILED early: launchd aborted "No service cache" at boot (ikernel.log
   line 688) because trim-root emptied System/Library/xpc/launchd.plist = fwprep's rewritten job cache (launchd.go:598);
   the keep list had dropped every file with mtime >= boot start, which wrongly included fwprep-rewritten files

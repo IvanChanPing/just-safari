@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,4 +69,54 @@ func TestJustSafariTrim(t *testing.T) {
 		t.Errorf("report = %q (%v)", strings.SplitN(string(report), "\n", 2)[0], err)
 	}
 	var _ = plist.BinaryFormat
+}
+
+// The CheckerBoard edit on a made-up binary with 24B156's bytes at the places it checks (or on a real
+// one: JS_CB_BINARY=path): Safari's identifier, -dimDisplay returning at once, mode kept, twice is fine.
+func TestCheckerBoardOpensSafariAndStaysOn(t *testing.T) {
+	le := binary.LittleEndian
+	b := make([]byte, cbCFString+64)
+	copy(b[cbOldString:], "com.apple.Diagnostics\x00")
+	le.PutUint64(b[cbCFString+16:], uint64(2)<<51|cbOldString)
+	le.PutUint64(b[cbCFString+24:], 21)
+	le.PutUint32(b[20:], 0x2d28)
+	le.PutUint32(b[cbDimDisplay:], cbPacibsp)
+	if p := os.Getenv("JS_CB_BINARY"); p != "" {
+		var err error
+		if b, err = os.ReadFile(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := t.TempDir()
+	path := filepath.Join(root, cbBinary)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := justSafariCheckerBoardOpensSafari(root); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || len(got) != len(b) {
+		t.Fatal(err, len(got), len(b))
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diff := 0
+	for i := range got {
+		if got[i] != b[i] {
+			diff++
+		}
+	}
+	t.Logf("%d bytes differ", diff)
+	if string(got[cbNewString:cbNewString+len(cbSafariIdent)]) != cbSafariIdent || le.Uint64(got[cbCFString+24:]) != 22 ||
+		le.Uint32(got[cbDimDisplay:]) != cbRet || st.Mode().Perm() != 0o755 {
+		t.Fatalf("not patched as expected (mode %v)", st.Mode())
+	}
 }

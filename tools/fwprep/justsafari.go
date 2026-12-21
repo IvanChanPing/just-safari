@@ -85,6 +85,12 @@ func justSafariKeepFor(root string) []string {
 // the zero header padding after the load commands, its length set to 22, and remoteSetupCompleted
 // set in CheckerBoard's preferences (com.apple.CheckerBoard, user mobile). ikernel hashes only the
 // CodeDirectory (kernel/codesign.cpp), not pages, so the edited page still loads.
+//
+// The screen also stays on, as SBDontLockEver keeps it under SpringBoard (data.go): CheckerBoard's
+// CBIdleSleepManager asks for an attention timeout of 30.0 s (-init 0x100024464,
+// -resetIdleTimerAndUndim: 0x100025bf8) and then calls -dimDisplay (0x100025164), which turns the
+// backlight off, locks the HID UI and blanks the screen; the CI's taps later than about 26 s after
+// Safari appeared did nothing (lazy-boot runs 50892518809..50900640113). -dimDisplay returns at once.
 const (
 	cbBinary      = "Applications/CheckerBoard.app/CheckerBoard"
 	cbCFString    = 0xae270 // __DATA_CONST.__cfstring entry of "com.apple.Diagnostics"
@@ -92,6 +98,9 @@ const (
 	cbNewString   = 0x2d50  // in the zero padding 0x2d48..0x2e98 before __TEXT.__text
 	cbPrefs       = "private/var/mobile/Library/Preferences/com.apple.CheckerBoard.plist"
 	cbSafariIdent = "com.apple.mobilesafari"
+	cbDimDisplay  = 0x25164    // -[CBIdleSleepManager dimDisplay]
+	cbPacibsp     = 0xd503237f // its first instruction
+	cbRet         = 0xd65f03c0
 )
 
 // justSafariCheckerBoardOpensSafari: every byte it relies on is checked first, so another
@@ -104,6 +113,11 @@ func justSafariCheckerBoardOpensSafari(root string) error {
 	}
 	le := binary.LittleEndian
 	newPtr := uint64(2)<<51 | cbNewString // rebase: next=2 as before, bind=0 auth=0 high8=0
+	type write struct {
+		off int64
+		b   []byte
+	}
+	var writes []write
 	switch {
 	case len(b) < cbCFString+32 || string(b[cbOldString:cbOldString+22]) != "com.apple.Diagnostics\x00":
 		return fmt.Errorf("%s: not the 24B156 CheckerBoard", cbBinary)
@@ -113,6 +127,18 @@ func justSafariCheckerBoardOpensSafari(root string) error {
 		le.Uint32(b[20:]) != 0x2d28 || !bytes.Equal(b[0x2d48:0x2e98], make([]byte, 0x2e98-0x2d48)):
 		return fmt.Errorf("%s: unexpected bytes, not patching", cbBinary)
 	default:
+		writes = append(writes, write{cbNewString, []byte(cbSafariIdent + "\x00")},
+			write{cbCFString + 16, le.AppendUint64(nil, newPtr)},
+			write{cbCFString + 24, le.AppendUint64(nil, uint64(len(cbSafariIdent)))})
+	}
+	switch le.Uint32(b[cbDimDisplay:]) {
+	case cbRet: // already done
+	case cbPacibsp:
+		writes = append(writes, write{cbDimDisplay, le.AppendUint32(nil, cbRet)})
+	default:
+		return fmt.Errorf("%s: unexpected bytes at dimDisplay, not patching", cbBinary)
+	}
+	if len(writes) > 0 {
 		// Written in place: a rewritten file (writeFileAtomic, mode 0644) lost the execute bit and
 		// launchd never started CheckerBoard (lazy-boot run 50831595557). Mode, owner, inode and
 		// xattrs stay Apple's.
@@ -120,13 +146,7 @@ func justSafariCheckerBoardOpensSafari(root string) error {
 		if err != nil {
 			return err
 		}
-		var ptr, n [8]byte
-		le.PutUint64(ptr[:], newPtr)
-		le.PutUint64(n[:], uint64(len(cbSafariIdent)))
-		for _, w := range []struct {
-			off int64
-			b   []byte
-		}{{cbNewString, []byte(cbSafariIdent + "\x00")}, {cbCFString + 16, ptr[:]}, {cbCFString + 24, n[:]}} {
+		for _, w := range writes {
 			if _, err := f.WriteAt(w.b, w.off); err != nil {
 				f.Close()
 				return err

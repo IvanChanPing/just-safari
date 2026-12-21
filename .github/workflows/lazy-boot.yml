@@ -115,8 +115,11 @@ jobs:
               [ $changed = 1 ] && [ $same -ge 2 ] && break
             done
             cp "$RUNNER_TEMP/s.png" "out/shots/$n.png" 2>/dev/null || true
-            echo "$n: $(( $(date +%s) - s )) s (changed=$changed)" | tee -a out/timeline.txt
+            # panel.py says which frame it is and whether the panel is on: a dark panel keeps showing its last frame
+            echo "$n: $(( $(date +%s) - s )) s (changed=$changed) $(timeout 20 $P shot "$RUNNER_TEMP/s2.png" 2>&1 | sed 's/.*: frame/frame/' | tail -1)" | tee -a out/timeline.txt
           }
+          # tap X Y WHAT: the tap's own result, not just that it was tried
+          tap() { local rc=0; timeout 40 $P tap "$1" "$2" > out/tap.log 2>&1 || rc=$?; echo "tapped $3 at $(( $(date +%s) - t0 )) s (exit $rc) $(tail -1 out/tap.log)" | tee -a out/timeline.txt; }
           BOOTIMG=$IMG; if [ "${{ matrix.boot }}" = upstream ]; then BOOTIMG=ghcr.io/tiann/idroid:latest; docker pull -q --platform linux/arm64 $BOOTIMG; fi
           echo "boot image: $BOOTIMG" | tee -a out/timeline.txt
           if [ "${{ matrix.lazy }}" = ipsw ] || [ "${{ matrix.lazy }}" = phone ]; then
@@ -152,20 +155,20 @@ jobs:
             # wait for the MobileSafari process first: the boot logo's change alone ended "settle" at 11 s and the tap
             # missed (run 50837967887)
             ws=$(date +%s); until docker exec idroid sh -c "grep -qx MobileSafari /proc/[0-9]*/comm" 2>/dev/null; do
-              [ $(( $(date +%s) - ws )) -ge 300 ] && break; sleep 3; done
-            echo "MobileSafari process at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+              [ $(( $(date +%s) - ws )) -ge 300 ] && { echo "NO MobileSafari process after 300 s" | tee -a out/timeline.txt; break; }; sleep 3; done
+            echo "done waiting for MobileSafari at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
             settle safari 180; snap safari
             settle safari-icons 30   # the Start Page's favicons load after it appears; a tap before that was lost (run 50877908573)
-            timeout 40 $P tap 0.133 0.604 >/dev/null 2>&1; echo "tapped Apple favorite at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+            tap 0.133 0.604 "Apple favorite"
             settle apple 120; snap apple; settle apple-later 90; snap apple-later
             # do touches reach Safari under CheckerBoard? the Start Page card's close button must remove the card
-            timeout 40 $P tap 0.888 0.164 >/dev/null 2>&1; echo "tapped Start Page close at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+            tap 0.888 0.164 "Start Page close"
             settle closex 30; snap closex
           elif [ $sb = 1 ]; then
             settle home 180; snap home
-            timeout 40 $P tap 0.385 0.935 >/dev/null 2>&1; echo "tapped Safari at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+            tap 0.385 0.935 "Safari"
             settle safari 120; snap safari
-            timeout 40 $P tap 0.133 0.604 >/dev/null 2>&1; echo "tapped Apple favorite at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+            tap 0.133 0.604 "Apple favorite"
             settle apple 120; snap apple
           fi
           docker logs idroid > out/ikernel.log 2>&1 || true
