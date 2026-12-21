@@ -54,6 +54,9 @@ jobs:
         run: |
           time docker build -q -t "$IMG" . | tail -2
           docker run --rm --entrypoint sh "$IMG" -c 'ls -l /usr/local/bin/ikernel /usr/local/bin/fwprep' | tee -a out/machine.txt
+          # the same ikernel with its symbols, for "host fault ... pc" lines: addr2line -fCe ikernel.sym PC
+          docker build -q --target ikernel-builder -t ikernel-builder . && docker run --rm ikernel-builder cat /build/ikernel.sym | gzip > out/ikernel.sym.gz
+          ls -l out/ikernel.sym.gz | tee -a out/machine.txt
           # iOS internet: iDroid's guest DNS daemon (Xcode-built, not in the image) from the release APK, as idroid-safari.yml
           mkdir -p guest && curl -fsSL -o idroid.apk https://github.com/tiann/iDroid/releases/download/v0.10/iDroid-v0.10.apk
           unzip -p idroid.apk assets/daemons/idroid-dns > guest/idroid-dns && chmod 755 guest/idroid-dns

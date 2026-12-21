@@ -392,13 +392,23 @@ bool on_fault(uint64_t addr, uint64_t pc) {
   if (rc == 1) return true;
   if (rc < 0) return false;
   // Full already: another thread filled it after this one faulted. Go again, but a fault that
-  // keeps coming back on a full piece is not one of ours (past the cache file's own end).
-  // (Plain atomics, not thread_local: in guest code TPIDR_EL0 is ikernel's, not libc's.)
-  static std::atomic<uint64_t> last{0};
-  static std::atomic<int> repeats{0};
-  const int k = last.exchange(addr, std::memory_order_relaxed) == addr
-                    ? repeats.fetch_add(1, std::memory_order_relaxed) + 1
-                    : (repeats.store(0, std::memory_order_relaxed), 0);
+  // keeps coming back to the same thread on a full piece is not one of ours (past the cache
+  // file's own end). Counted per thread: many threads can wait for one piece at one address,
+  // and each of them comes here once (cloudd and trustd were ended by a count they shared).
+  // (Plain atomics, not thread_local: in guest code TPIDR_EL0 is ikernel's, not libc's.) Two
+  // threads on one slot only restart each other's count.
+  struct Again {
+    std::atomic<int> tid{0};
+    std::atomic<uint64_t> addr{0};
+    std::atomic<int> n{0};
+  };
+  static Again again[256];
+  const int tid = static_cast<int>(syscall(SYS_gettid));
+  Again& a = again[static_cast<unsigned>(tid) % 256];
+  const bool same = a.tid.exchange(tid, std::memory_order_relaxed) == tid;
+  const int k = (a.addr.exchange(addr, std::memory_order_relaxed) == addr && same)
+                    ? a.n.fetch_add(1, std::memory_order_relaxed) + 1
+                    : (a.n.store(0, std::memory_order_relaxed), 0);
   if (k < 3) return true;
   logf("lazycache: SIGBUS at %#llx (pc %#llx) in %s piece %llu, which is full", static_cast<unsigned long long>(addr),
        static_cast<unsigned long long>(pc), base_name(g_files[rg.file].path), static_cast<unsigned long long>(n));

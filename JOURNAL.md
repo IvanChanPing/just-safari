@@ -1,6 +1,16 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 RUN 50914761540 (da8d210, repeat, no code change): lazy=phone LOADED apple.com (apple-later.png viewed), then
+  MobileSafari host fault pc=lr=0x40000 again, then a 2nd fault pc 0x42a5cc addr 0x1c8 (screen stays, page frozen). That jump:
+  2/2 trimmed boots since the idle fix, 0/4 full ones. It is a fault in ikernel's host code, not guest code; cause OPEN.
+  FOUND (1): the phone list was built from runs 50877908573 + 50892518809 in which apple.com NEVER opened (idle blank; emoji
+  font never read). Rebuilt from 4 full boots (2 loaded the page) + small files the trimmed boots read empty. Adds ~255 MiB
+  (AppleColorEmoji 133, ContextKit asset ~100). FOUND (2): lazycache on_fault counted repeats per PROCESS: >3 threads
+  waiting for one slow piece at one address = false "piece N, which is full" SIGBUS (killed cloudd, trustd). Now per thread;
+  tests/host/lazycacheracetest.cpp fails 3/3 on the old code, passes 3/3 on the new. (3) artifacts now carry ikernel.sym.gz:
+  addr2line -fCe ikernel.sym PC for host faults (frames 0x42efb4 / 0x42a5cc belong to the build of da8d210).
+  NEXT: read the new run: does 0x40000 come back in lazy=phone? If yes, symbolize its host frames; if no, still not proof (n=1).
 - 2026-12-21 RUN 50911801116 (idle fix): PROVEN on CI, screenshots viewed. Panel stays on; taps 34-73 s after Safari changed
   the screen in 3/3 boots; ipsw boot = apple.com fully loaded. lazy=phone (list fc02d1d): full Start Page with favorites (so
   the empty page was the idle blank), then after the Apple tap MobileSafari DIED: host fault signal 11 pc=lr=addr 0x40000,

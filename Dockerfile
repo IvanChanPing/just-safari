@@ -25,6 +25,7 @@ COPY CMakeLists.txt ./
 COPY kernel ./kernel
 RUN cmake -S . -B /build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
  && cmake --build /build \
+ && cp /build/ikernel /build/ikernel.sym \
  && strip /build/ikernel
 
 FROM golang:1.26 AS fwprep-builder
