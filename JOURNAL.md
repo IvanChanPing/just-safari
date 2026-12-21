@@ -1,6 +1,11 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 RUN 50920152141 (349b346): lazy=phone PASSED again (2/2 with the new list): apple.com + a tap to the Store page,
+  no faults in any boot. MEASURED after the boot: 4194 MiB = cache pieces 1777 + kept files 1319 (iOS's own writes included) +
+  FOLDERS 1056 (268635 folders x 4 KiB) + other files 41. The xattr-block guess was wrong: emptied files take 0.
+  trim-root.py now also removes system folders (not private/) that hold no listed file. Expected ~3.2 GB after that; then cut
+  other apps' bundles 237, ContextKit 96, locationd 38. NEXT: does lazy=phone still load apple.com without those folders?
 - 2026-12-21 RUN 50918175709 (ad7797d): lazy=phone PASSED, screenshots viewed: apple.com fully loaded, a tap then opened the
   Apple Store page (apple.com/store), Safari alive to the end, 0 host faults / guest faults / false SIGBUS in all 3 boots.
   n=1 with the new list; the 0x40000 crash cause was never named, only gone. Cosmetic: on the store page the status bar area is

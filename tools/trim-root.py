@@ -4,12 +4,14 @@
 # SCRIPTLOOKUP_OK: os.walk / os.truncate on a root, same file-list format as lazy-boot's read-files.txt
 #
 # Every regular file NOT on the list keeps its name and size but loses its bytes (truncated to 0 and back to its size:
-# a sparse file, no disk blocks), so nothing iOS only stats goes missing and only listed files hold data. The shared cache
+# a sparse file, no disk blocks), so a file iOS only stats is still there next to the listed ones and only listed files hold
+# data. System folders left without a listed file are removed with what is in them (drop_folders). The shared cache
 # directory is skipped (lazy pieces come from the filler). Folder names that look like UUIDs match any UUID, because an
 # install names app containers anew each time; containermanagerd's
 # deleting.XXXXXX folders likewise match any suffix. Prints what it emptied and the root's real disk use before and after.
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -47,6 +49,43 @@ def blocks(root, keep):
     return ", ".join(f"{k} {n[k]}: {b[k] / 2**20:.1f} MiB" for k in sorted(n))
 
 
+def drop_folders(root, keep):
+    """Remove the system folders that hold files but none on the list (a folder is a 4 KiB block; 260140 of them were 1018 MiB,
+    run 50920152141). Left alone: private/ (iOS's data, the cache), folders with a link in them, and folders with no file
+    anywhere below, which Apple ships empty on purpose (mount points and the like)."""
+    state = {}  # folder -> (has a file below, must stay)
+    gone = empty = 0
+    for d, dirs, files in os.walk(root, topdown=False):
+        rel_d = os.path.relpath(d, root)
+        if rel_d == "private" or rel_d.startswith("private/"):
+            state[d] = (True, True)
+            continue
+        has, stay = bool(files), rel_d == "."
+        for f in files:
+            stay = stay or os.path.islink(os.path.join(d, f)) or norm(os.path.normpath(os.path.join(rel_d, f))) in keep
+        for x in dirs:
+            p = os.path.join(d, x)
+            h, k = (True, True) if os.path.islink(p) else state.pop(p, (False, True))
+            has, stay = has or h, stay or k
+        if not has:
+            empty += 1
+            stay = True
+        elif not stay:
+            gone += 1
+        state[d] = (has, stay)
+        if stay:
+            for x in dirs:  # the highest folder that can go takes everything below with it
+                p = os.path.join(d, x)
+                if p in dropped:
+                    shutil.rmtree(p)
+        else:
+            dropped.add(d)
+    return gone, empty
+
+
+dropped = set()
+
+
 def main():
     args = [a for a in sys.argv[1:] if a != "--measure"]
     root, keeplist = args
@@ -75,6 +114,8 @@ def main():
                 os.truncate(p, size)
                 emptied += 1
                 emptied_bytes += size
+    gone, empty = drop_folders(root, keep)
+    print(f"trim: removed {gone} system folders without a listed file; {empty} folders Apple ships empty stay")
     _, used_after = du(root)
     print(f"trim: kept {kept} files ({kept_bytes / 2**20:.1f} MiB), emptied {emptied} files ({emptied_bytes / 2**20:.1f} MiB)")
     print(f"trim: root disk use {used_before / 2**20:.1f} MiB -> {used_after / 2**20:.1f} MiB (cache pieces included)")
