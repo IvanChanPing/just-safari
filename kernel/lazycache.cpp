@@ -19,8 +19,10 @@
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
+#include "fileport.h"
 #include "log.h"
 
 namespace idroid::lazycache {
@@ -28,13 +30,14 @@ namespace {
 
 constexpr int kMaxFiles = 160;        // the 24B156 cache has 85 files
 constexpr int kMaxRanges = 1024;      // its mappings: 3-4 per file
-constexpr uint32_t kMaxPieces = 1u << 15;  // 32 GiB of cache at 1 MiB a piece
+constexpr uint32_t kMaxPieces = 1u << 17;  // 32 GiB of cache at 256 KiB a piece
 
 struct File {
   char path[512];
   uint64_t size;
   uint32_t first;  // index of piece 0 in g_full
   uint32_t count;
+  uint64_t piece;  // bytes per piece (FILE.pieces/size, else kPiece)
 };
 struct Range {
   uint64_t lo, hi, file_off;
@@ -56,6 +59,28 @@ const char* base_name(const char* p) {
   return s ? s + 1 : p;
 }
 
+// ikernel's own descriptors live at fileport::kPrivate and above (iokit_package.h, gpu.cpp, bsd.cpp);
+// guest programs get the lowest free numbers from their own opens. A piece opened at a low number
+// shared that range, where another guest thread's close/dup2 of the number turned this file's writes
+// into another file's or into EBADF (lazy-boot run 50803897189: ".07 piece 52 ... Bad file
+// descriptor", then MobileSafari SIGBUS). So: open, move above kPrivate at once (F_DUPFD_CLOEXEC, as
+// ikernel does elsewhere), and check the moved descriptor is still the file named.
+int open_private(const char* path, int flags) {
+  for (int attempt = 0; attempt < 4; ++attempt) {
+    const int low = open(path, flags | O_CLOEXEC);
+    if (low < 0) return -1;
+    const int fd = fcntl(low, F_DUPFD_CLOEXEC, fileport::kPrivate);
+    close(low);
+    if (fd < 0) return -1;
+    struct stat a, b;
+    if (fstat(fd, &a) == 0 && stat(path, &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino) return fd;
+    logf("lazycache: fd race: %s changed under its descriptor (attempt %d)", path, attempt + 1);
+    close(fd);
+  }
+  errno = EBADF;
+  return -1;
+}
+
 int file_index(const char* host_path) {
   for (int i = 0; i < g_nfiles; ++i)
     if (strcmp(g_files[i].path, host_path) == 0) return i;
@@ -63,11 +88,24 @@ int file_index(const char* host_path) {
   struct stat st;
   if (stat(host_path, &st) != 0) return -1;
   const uint64_t size = static_cast<uint64_t>(st.st_size);
-  const uint64_t count = (size + kPiece - 1) / kPiece;
+  // The piece size the pieces were cut with: FILE.pieces/size (decimal bytes, a multiple of 16 KiB,
+  // the cache's page), written by whoever made the file lazy; kPiece when there is none.
+  uint64_t piece = kPiece;
+  char sp[600], txt[32] = {0};
+  snprintf(sp, sizeof sp, "%s.pieces/size", host_path);
+  if (const int sfd = open_private(sp, O_RDONLY); sfd >= 0) {
+    const ssize_t r = pread(sfd, txt, sizeof txt - 1, 0);
+    close(sfd);
+    const uint64_t v = r > 0 ? strtoull(txt, nullptr, 10) : 0;
+    if (v >= 16384 && v % 16384 == 0) piece = v;
+    else logf("lazycache: %s: bad piece size '%s', using %llu", sp, txt, static_cast<unsigned long long>(kPiece));
+  }
+  const uint64_t count = (size + piece - 1) / piece;
   if (g_npieces + count > kMaxPieces) return -1;
   File& f = g_files[g_nfiles];
   strcpy(f.path, host_path);
   f.size = size;
+  f.piece = piece;
   f.first = g_npieces;
   f.count = static_cast<uint32_t>(count);
   g_npieces += f.count;
@@ -79,8 +117,8 @@ void piece_path(const File& f, uint64_t n, char* out, size_t cap) {
 }
 
 uint64_t piece_len(const File& f, uint64_t n) {
-  const uint64_t lo = n * kPiece;
-  return f.size - lo < kPiece ? f.size - lo : kPiece;
+  const uint64_t lo = n * f.piece;
+  return f.size - lo < f.piece ? f.size - lo : f.piece;
 }
 
 // Copies [from, from + len) of src to [to, ...) of dst: copy_file_range, else read and write.
@@ -125,7 +163,7 @@ int fill(int fi, uint64_t n, uint64_t pc) {
   if (g_full[gp].load(std::memory_order_acquire)) return 0;
   char pp[600];
   piece_path(f, n, pp, sizeof pp);
-  const int fd = open(pp, O_RDWR | O_CLOEXEC);
+  const int fd = open_private(pp, O_RDWR);
   if (fd < 0) {
     logf("lazycache: cannot open %s: %s", pp, strerror(errno));
     return -1;
@@ -145,12 +183,12 @@ int fill(int fi, uint64_t n, uint64_t pc) {
       // left part-written goes on from where it stopped: what it has is the file's.
       char src[600];
       snprintf(src, sizeof src, "%s.full", f.path);
-      const int sfd = open(src, O_RDONLY | O_CLOEXEC);
+      const int sfd = open_private(src, O_RDONLY);
       if (sfd < 0) {
         logf("lazycache: no source for %s piece %llu: %s: %s", base_name(f.path),
              static_cast<unsigned long long>(n), src, strerror(errno));
       } else {
-        if (copy_bytes(sfd, n * kPiece + have, fd, have, want - have)) {
+        if (copy_bytes(sfd, n * f.piece + have, fd, have, want - have)) {
           rc = 1;
         } else {
           logf("lazycache: copying %s piece %llu failed: %s", base_name(f.path),
@@ -205,17 +243,17 @@ ssize_t read(const char* host_path, void* buf, size_t n, uint64_t off) {
   const File& f = g_files[fi];
   size_t done = 0;
   while (done < n && off + done < f.size) {
-    const uint64_t at = off + done, p = at / kPiece, in = at - p * kPiece;
+    const uint64_t at = off + done, p = at / f.piece, in = at - p * f.piece;
     if (fill(fi, p, 0) < 0) {
       errno = EIO;
       return -1;
     }
     char pp[600];
     piece_path(f, p, pp, sizeof pp);
-    const int fd = open(pp, O_RDONLY | O_CLOEXEC);
+    const int fd = open_private(pp, O_RDONLY);
     if (fd < 0) return -1;
     size_t want = n - done;
-    if (want > kPiece - in) want = static_cast<size_t>(kPiece - in);
+    if (want > f.piece - in) want = static_cast<size_t>(f.piece - in);
     const ssize_t r = pread(fd, static_cast<char*>(buf) + done, want, static_cast<off_t>(in));
     close(fd);
     if (r <= 0) return done ? static_cast<ssize_t>(done) : r;
@@ -232,12 +270,12 @@ bool map(const char* host_path, uint64_t addr, uint64_t size, uint64_t file_off,
   }
   const File& f = g_files[fi];
   for (uint64_t at = 0; at < size;) {
-    const uint64_t off = file_off + at, p = off / kPiece, in = off - p * kPiece;
+    const uint64_t off = file_off + at, p = off / f.piece, in = off - p * f.piece;
     uint64_t len = size - at;
-    if (len > kPiece - in) len = kPiece - in;
+    if (len > f.piece - in) len = f.piece - in;
     char pp[600];
     piece_path(f, p, pp, sizeof pp);
-    const int fd = open(pp, O_RDONLY | O_CLOEXEC);
+    const int fd = open_private(pp, O_RDONLY);
     if (fd < 0) return false;
     void* r = mmap(reinterpret_cast<void*>(addr + at), len, prot, MAP_PRIVATE | MAP_FIXED, fd,
                    static_cast<off_t>(in));
@@ -266,7 +304,7 @@ bool on_fault(uint64_t addr, uint64_t pc) {
   const int r = find_range(addr);
   if (r < 0) return false;
   const Range& rg = g_ranges[r];
-  const uint64_t n = (rg.file_off + (addr - rg.lo)) / kPiece;
+  const uint64_t n = (rg.file_off + (addr - rg.lo)) / g_files[rg.file].piece;
   const int rc = fill(rg.file, n, pc);
   if (rc == 1) return true;
   if (rc < 0) return false;
@@ -292,7 +330,7 @@ void prefill(uint64_t addr, uint64_t len) {
     const Range& rg = g_ranges[i];
     if (end <= rg.lo || addr >= rg.hi) continue;
     const uint64_t lo = addr > rg.lo ? addr : rg.lo, hi = end < rg.hi ? end : rg.hi;
-    const uint64_t p0 = (rg.file_off + (lo - rg.lo)) / kPiece, p1 = (rg.file_off + (hi - 1 - rg.lo)) / kPiece;
+    const uint64_t p0 = (rg.file_off + (lo - rg.lo)) / g_files[rg.file].piece, p1 = (rg.file_off + (hi - 1 - rg.lo)) / g_files[rg.file].piece;
     for (uint64_t p = p0; p <= p1; ++p) fill(rg.file, p, 0);
   }
 }

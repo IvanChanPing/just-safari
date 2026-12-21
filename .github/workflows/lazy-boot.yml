@@ -68,9 +68,9 @@ jobs:
           for f in dyld_shared_cache_arm64e*; do
             case "$f" in *.atlas|*.symbols|*.map|*.json|*.full|*.pieces) continue;; esac
             [ -f "$f" ] && [ "$(sudo head -c 7 "$f")" = dyld_v1 ] || continue
-            size=$(sudo stat -c %s "$f"); pieces=$(( (size + 1048575) / 1048576 ))
+            size=$(sudo stat -c %s "$f"); P=262144; pieces=$(( (size + P - 1) / P ))
             sudo mv "$f" "$f.full" && sudo truncate -s "$size" "$f" && sudo mkdir "$f.pieces"
-            (cd "$f.pieces" && seq 0 $((pieces - 1)) | sudo xargs touch)
+            (cd "$f.pieces" && seq 0 $((pieces - 1)) | sudo xargs touch && echo $P | sudo tee size > /dev/null)
             n=$((n + 1)); total=$((total + size))
           done
           echo "lazy files: $n, $total bytes ($(( total >> 20 )) MiB) in $(ls -d *.pieces | wc -l) piece folders" | tee "$GITHUB_WORKSPACE/out/lazy.txt"
@@ -121,6 +121,7 @@ jobs:
             grep -q 'rootfs not initialized' out/ikernel.log 2>/dev/null && echo "ERROR: the boot reinstalled iOS (root markers gone)"
             echo "lazy files mapped: $(grep -c 'lazycache: .* is lazy' out/ikernel.log 2>/dev/null)"
             echo "fills logged: $(grep -c 'lazycache: fill ' out/ikernel.log 2>/dev/null)"
+            echo "fd races caught: $(grep -c "lazycache: fd race" out/ikernel.log 2>/dev/null)"
             echo "EFAULT notes: $(grep -c 'lazycache: a host system call failed with EFAULT' out/ikernel.log 2>/dev/null)"
             grep -m 20 -E 'lazycache: (cannot|no source|copying|SIGBUS|more than)' out/ikernel.log 2>/dev/null
             grep -m 5 -E 'host fault|fatal' out/ikernel.log 2>/dev/null
