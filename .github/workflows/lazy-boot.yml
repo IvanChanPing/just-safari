@@ -28,12 +28,13 @@ jobs:
         lazy: [on]
         # springboard: the usual Home Screen boot; checkerboard: hw.osenvironment=diagnostics, where launchd starts
         # CheckerBoard instead of SpringBoard (24B156 launchd.plist), i.e. no Home Screen
-        shell: [springboard, checkerboard]
+        shell: [checkerboard]
         boot: [ours]
-        # control for the blank page: the same root (our fwprep) booted by upstream's ikernel (ghcr.io/tiann/idroid:latest,
-        # which loaded apple.com in run 50418455482); a page here and not in "ours" = our ikernel build
+        # (run 50854086408 answered the springboard/upstream questions: apple.com loads under CheckerBoard with ours)
+        # lazy=ipsw: slice 3 - no FILE.full at all; every piece comes from `fwprep cachefill`, which prepares it from
+        # Apple's IPSW by range (tools/fwprep/cachepiece.go, kernel/lazycache.cpp fetch_from_filler)
         include:
-          - {lazy: off, shell: springboard, boot: upstream}
+          - {lazy: ipsw, shell: checkerboard, boot: ours}
     env:
       D: ${{ github.workspace }}/work
       IMG: just-safari-idroid
@@ -69,7 +70,7 @@ jobs:
           sudo test -f "$D/root/.system-volume" && sudo test -f "$D/root/private/var/.data-volume" || { echo "::error::root markers missing"; exit 1; }
           echo "cache files: $(sudo ls "$D/root/$CACHE" | grep -c '^dyld_shared_cache_arm64e')" | tee -a out/install.log
       - name: Make the shared cache lazy (lazy=on)
-        if: matrix.lazy == 'on'
+        if: matrix.lazy != 'off'
         run: |
           cd "$D/root/$CACHE"
           n=0; total=0
@@ -81,6 +82,7 @@ jobs:
             (cd "$f.pieces" && seq 0 $((pieces - 1)) | sudo xargs touch && echo $P | sudo tee size > /dev/null)
             n=$((n + 1)); total=$((total + size))
           done
+          if [ "${{ matrix.lazy }}" = ipsw ]; then sudo rm -f ./*.full; echo "ipsw: no .full kept ($(ls ./*.full 2>/dev/null | wc -l) left)" | tee "$GITHUB_WORKSPACE/out/ipsw.txt"; fi
           echo "lazy files: $n, $total bytes ($(( total >> 20 )) MiB) in $(ls -d *.pieces | wc -l) piece folders" | tee "$GITHUB_WORKSPACE/out/lazy.txt"
           sudo du -sh . | tee -a "$GITHUB_WORKSPACE/out/lazy.txt"
           ls | head -8
@@ -111,6 +113,14 @@ jobs:
           }
           BOOTIMG=$IMG; if [ "${{ matrix.boot }}" = upstream ]; then BOOTIMG=ghcr.io/tiann/idroid:latest; docker pull -q --platform linux/arm64 $BOOTIMG; fi
           echo "boot image: $BOOTIMG" | tee -a out/timeline.txt
+          if [ "${{ matrix.lazy }}" = ipsw ]; then
+            # the filler, in its own container on the same /data, listening beside the cache files (lazycache.cpp)
+            docker run -d --name filler -v "$D:/data" --entrypoint fwprep "$IMG" cachefill -remote-ipsw "$IPSW_URL" \
+              -work /data/fillwork -socket "/data/root/$CACHE/lazyfill.sock"
+            fs=$(date +%s); until sudo test -S "$D/root/$CACHE/lazyfill.sock"; do
+              [ $(( $(date +%s) - fs )) -ge 300 ] && { echo "filler never listened" | tee -a out/timeline.txt; docker logs filler 2>&1 | tail -20; break; }; sleep 2; done
+            echo "filler listening after $(( $(date +%s) - fs )) s" | tee -a out/timeline.txt
+          fi
           docker run -d --name idroid --platform linux/arm64 --security-opt seccomp=unconfined \
             -p 127.0.0.1:27042:27042 -v "$D:/data" -v "$PWD/guest/idroid-dns:/opt/idroid/guest/idroid-dns:ro" "$BOOTIMG"
           t0=$(date +%s); sb=0; SHELLP=SpringBoard; [ "${{ matrix.shell }}" = checkerboard ] && SHELLP=CheckerBoard
@@ -145,6 +155,7 @@ jobs:
             settle apple 120; snap apple
           fi
           docker logs idroid > out/ikernel.log 2>&1 || true
+          docker logs filler > out/filler.log 2>&1 || true
           docker stop -t 10 idroid > /dev/null 2>&1 || true
           cat out/ps-*.txt 2>/dev/null | grep -q MobileSafari && echo "MobileSafari ran" | tee -a out/timeline.txt || echo "MobileSafari did not run" | tee -a out/timeline.txt
       - name: What the lazy cache filled
@@ -160,7 +171,12 @@ jobs:
             grep -m 20 -E 'lazycache: (cannot|no source|copying|SIGBUS|more than)' out/ikernel.log 2>/dev/null
             grep -m 5 -E 'host fault|fatal' out/ikernel.log 2>/dev/null
           } | tee out/summary.txt
-          if [ "${{ matrix.lazy }}" = on ]; then
+          if [ "${{ matrix.lazy }}" = ipsw ]; then
+            { echo "filler: $(grep -c '+262144 in' out/filler.log 2>/dev/null) pieces served"; grep -E 'cachefill: [0-9]+ pieces' out/filler.log | tail -1
+              grep -m 10 -E 'cachefill: .*(err|bad|write)' out/filler.log; grep -m 10 'lazycache: filler' out/ikernel.log
+              echo "cache dir on disk: $(sudo du -sh "$D/root/$CACHE" | cut -f1)"; } | tee -a out/summary.txt
+          fi
+          if [ "${{ matrix.lazy }}" != off ]; then
             cd "$D/root/$CACHE"
             sudo find . -path './*.pieces/*' -type f ! -name size -size +0 -printf '%h %f %s\n' | sort > "$GITHUB_WORKSPACE/out/pieces.txt"
             cd "$GITHUB_WORKSPACE"

@@ -12,7 +12,10 @@
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/un.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
@@ -155,6 +158,81 @@ bool copy_bytes(int src, uint64_t from, int dst, uint64_t to, uint64_t len) {
   return ok;
 }
 
+// Slice 3: with no FILE.full, the bytes come from the filler (fwprep cachefill, tools/fwprep/
+// cachepiece.go), which prepares them from Apple's IPSW. It listens at <the file's dir>/lazyfill.sock
+// (beside the cache files, so every guest process finds it without any environment). Request
+// "fill <name> <off> <len>\n", answer "ok <len>\n" and the bytes, or "err <why>\n". Only system calls
+// and an anonymous mapping: this runs in signal context. The bytes go to dst at `to`.
+bool fetch_from_filler(const File& f, uint64_t off, uint64_t len, int dst, uint64_t to) {
+  sockaddr_un sa{};
+  sa.sun_family = AF_UNIX;
+  const char* slash = strrchr(f.path, '/');
+  const size_t dirlen = slash ? static_cast<size_t>(slash - f.path) : 0;
+  if (dirlen + sizeof "/lazyfill.sock" > sizeof sa.sun_path) {
+    logf("lazycache: filler socket path too long for %s", f.path);
+    return false;
+  }
+  memcpy(sa.sun_path, f.path, dirlen);
+  memcpy(sa.sun_path + dirlen, "/lazyfill.sock", sizeof "/lazyfill.sock");
+  const int low = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  if (low < 0) return false;
+  const int s = fcntl(low, F_DUPFD_CLOEXEC, fileport::kPrivate);  // above the guest's numbers (open_private)
+  close(low);
+  if (s < 0) return false;
+  timeval tv{180, 0};  // one piece from Apple's CDN; a phone's network can stall
+  setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+  bool ok = false;
+  char line[640];
+  void* buf = MAP_FAILED;
+  do {
+    if (connect(s, reinterpret_cast<sockaddr*>(&sa), sizeof sa) != 0) {
+      logf("lazycache: filler %s: %s", sa.sun_path, strerror(errno));
+      break;
+    }
+    const int n = snprintf(line, sizeof line, "fill %s %llu %llu\n", base_name(f.path),
+                           static_cast<unsigned long long>(off), static_cast<unsigned long long>(len));
+    if (n <= 0 || n >= static_cast<int>(sizeof line) || write(s, line, static_cast<size_t>(n)) != n) break;
+    size_t got = 0;  // the answer's first line, a byte at a time
+    while (got + 1 < sizeof line) {
+      const ssize_t r = ::read(s, line + got, 1);
+      if (r < 0 && errno == EINTR) continue;
+      if (r <= 0) break;
+      if (line[got++] == '\n') break;
+    }
+    line[got] = 0;
+    if (strncmp(line, "ok ", 3) != 0 || strtoull(line + 3, nullptr, 10) != len) {
+      logf("lazycache: filler answered %s piece at %llu: %s", base_name(f.path), static_cast<unsigned long long>(off),
+           got ? line : "(nothing)");
+      break;
+    }
+    buf = mmap(nullptr, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (buf == MAP_FAILED) break;
+    uint64_t have = 0;
+    while (have < len) {
+      const ssize_t r = ::read(s, static_cast<char*>(buf) + have, static_cast<size_t>(len - have));
+      if (r < 0 && errno == EINTR) continue;
+      if (r <= 0) break;
+      have += static_cast<uint64_t>(r);
+    }
+    if (have != len) {
+      logf("lazycache: filler sent %llu of %llu bytes", static_cast<unsigned long long>(have),
+           static_cast<unsigned long long>(len));
+      break;
+    }
+    ok = true;
+    for (uint64_t done = 0; done < len && ok;) {
+      const ssize_t w = pwrite(dst, static_cast<char*>(buf) + done, static_cast<size_t>(len - done),
+                               static_cast<off_t>(to + done));
+      if (w < 0 && errno == EINTR) continue;
+      if (w <= 0) ok = false;
+      else done += static_cast<uint64_t>(w);
+    }
+  } while (false);
+  if (buf != MAP_FAILED) munmap(buf, len);
+  close(s);
+  return ok;
+}
+
 // 1: filled now; 0: it was already full; -1: cannot be filled (logged).
 int fill(int fi, uint64_t n, uint64_t pc) {
   const File& f = g_files[fi];
@@ -184,7 +262,12 @@ int fill(int fi, uint64_t n, uint64_t pc) {
       char src[600];
       snprintf(src, sizeof src, "%s.full", f.path);
       const int sfd = open_private(src, O_RDONLY);
-      if (sfd < 0) {
+      if (sfd < 0 && errno == ENOENT) {
+        // Slice 3: no whole copy; the filler prepares the piece from Apple's IPSW.
+        if (fetch_from_filler(f, n * f.piece + have, want - have, fd, have)) rc = 1;
+        else logf("lazycache: no source for %s piece %llu (no %s, filler failed)", base_name(f.path),
+                  static_cast<unsigned long long>(n), src);
+      } else if (sfd < 0) {
         logf("lazycache: no source for %s piece %llu: %s: %s", base_name(f.path),
              static_cast<unsigned long long>(n), src, strerror(errno));
       } else {

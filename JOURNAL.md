@@ -1,6 +1,15 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 SLICE 3 BUILT (not yet run on CI): kernel/lazycache.cpp fill(): when FILE.full is absent, fetch_from_filler
+  asks <cache dir>/lazyfill.sock "fill <name> <off> <len>" -> "ok <len>"+bytes, pwrites into the piece under its flock
+  (syscalls + anon mmap only; socket fd moved above kPrivate). NDK 30 aarch64 clang++ -fsyntax-only OK (x86 host can't build
+  ikernel). tools/fwprep cachepiece.go `fwprep cachefill -remote-ipsw URL -work DIR -socket PATH`: opens the OS cryptex by
+  range, main image table + code patches (raw main header in work/patchdir), HostOptions, preparePiece per request, logs each
+  + totals every 100. Local socket test vs Apple: .03 piece 0 762 ms (first open), piece 100 16 ms, .25.dylddata 133 ms,
+  bad name refused. lazy-boot.yml: matrix now checkerboard only + {lazy: ipsw}: deletes every .full, starts filler container
+  on /data before boot, filler.log + "cache dir on disk" in summary.
+  NEXT: read that run: apple.com loaded with lazy=ipsw? pieces served, IPSW MiB fetched, cache dir size, boot time vs lazy=on.
 - 2026-12-21 SLICE 2 PASSED (box, tmp/cachepiece-work/check{,2,3}.log): preparePiece == whole-file preparation, 0 differing
   bytes, default AND all-on Options, 14 files: main, .01 .02 .03 .05 .11 .13 .20 .28 .44 .62 and the ONLY three files with slide
   info (.25/.54/.79.dylddata, 6 slide mappings each; found with `cachepiece-check -list`, headers only). Code patches covered
