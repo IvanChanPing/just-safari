@@ -362,6 +362,9 @@ func install(args []string) error {
 		if err := writeFileAtomic(filepath.Join(*root, osEnvironmentPath), []byte("diagnostics\n")); err != nil {
 			return fmt.Errorf("boot environment: %w", err)
 		}
+		if err := justSafariCheckerBoardOpensSafari(*root); err != nil {
+			return fmt.Errorf("CheckerBoard -> Safari: %w", err)
+		}
 	case "springboard":
 		os.Remove(filepath.Join(*root, osEnvironmentPath))
 	default:

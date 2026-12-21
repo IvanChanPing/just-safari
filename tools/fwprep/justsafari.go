@@ -12,6 +12,8 @@ package main
 // What was removed and kept is written to System/Library/xpc/.launchd.justsafari.
 
 import (
+	"bytes"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -70,6 +72,58 @@ func justSafariKeepFor(root string) []string {
 		}
 	}
 	return out
+}
+
+// CheckerBoard's one app is hard-wired: CBAppManager -primaryAppBundleID (0x100019870) returns the
+// constant CFString "com.apple.Diagnostics" (struct at 0xae270), its open-request whitelist is
+// {primaryAppBundleID} (-init 0x1000196e8), and at launch -application:didFinishLaunching
+// (0x100014030) launches it only when NSUserDefaults bool remoteSetupCompleted is YES
+// (CBUtilities +wasRemoteSetupPerformed 0x10001d4e0): launchPrimaryApp -> CBEndgameViewController
+// -viewDidLoad -> -showPrimaryApp -> launchAppWithBundleID. REA on the 24B156 binary, evidence in
+// rea/checkerboard/evidence 0209-0232. So, for Safari: the CFString's string pointer (an
+// ARM64E_USERLAND24 rebase, target = image offset) is moved to "com.apple.mobilesafari" written in
+// the zero header padding after the load commands, its length set to 22, and remoteSetupCompleted
+// set in CheckerBoard's preferences (com.apple.CheckerBoard, user mobile). ikernel hashes only the
+// CodeDirectory (kernel/codesign.cpp), not pages, so the edited page still loads.
+const (
+	cbBinary      = "Applications/CheckerBoard.app/CheckerBoard"
+	cbCFString    = 0xae270 // __DATA_CONST.__cfstring entry of "com.apple.Diagnostics"
+	cbOldString   = 0x9c193 // its characters in __TEXT.__cstring
+	cbNewString   = 0x2d50  // in the zero padding 0x2d48..0x2e98 before __TEXT.__text
+	cbPrefs       = "private/var/mobile/Library/Preferences/com.apple.CheckerBoard.plist"
+	cbSafariIdent = "com.apple.mobilesafari"
+)
+
+// justSafariCheckerBoardOpensSafari: every byte it relies on is checked first, so another
+// firmware's CheckerBoard fails here instead of being half patched. Running it twice is fine.
+func justSafariCheckerBoardOpensSafari(root string) error {
+	path := filepath.Join(root, cbBinary)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	le := binary.LittleEndian
+	newPtr := uint64(2)<<51 | cbNewString // rebase: next=2 as before, bind=0 auth=0 high8=0
+	switch {
+	case len(b) < cbCFString+32 || string(b[cbOldString:cbOldString+22]) != "com.apple.Diagnostics\x00":
+		return fmt.Errorf("%s: not the 24B156 CheckerBoard", cbBinary)
+	case le.Uint64(b[cbCFString+16:]) == newPtr && string(b[cbNewString:cbNewString+len(cbSafariIdent)]) == cbSafariIdent:
+		// already done
+	case le.Uint64(b[cbCFString+16:]) != uint64(2)<<51|cbOldString || le.Uint64(b[cbCFString+24:]) != 21 ||
+		le.Uint32(b[20:]) != 0x2d28 || !bytes.Equal(b[0x2d48:0x2e98], make([]byte, 0x2e98-0x2d48)):
+		return fmt.Errorf("%s: unexpected bytes, not patching", cbBinary)
+	default:
+		copy(b[cbNewString:], cbSafariIdent+"\x00")
+		le.PutUint64(b[cbCFString+16:], newPtr)
+		le.PutUint64(b[cbCFString+24:], uint64(len(cbSafariIdent)))
+		if err := writeFileAtomic(path, b); err != nil {
+			return err
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, cbPrefs)), 0o755); err != nil {
+		return err
+	}
+	return writePlist(filepath.Join(root, cbPrefs), map[string]any{"remoteSetupCompleted": true})
 }
 
 // appexExecutable is an extension's CFBundleExecutable: extensions are keyed by their bundle

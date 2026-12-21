@@ -1,6 +1,28 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 RUN 50828760000 (e2ef4e4, shorter CheckerBoard keep list) VERIFIED (tmp/lazy-boot-50828760000): both boots
+  success; checkerboard kept 167 jobs (removed 1217), pieces filled 1485.9 MiB (was 1982); springboard kept 178, 2197 MiB.
+- 2026-12-21 REA on CheckerBoard (rea/checkerboard, retained session, evidence 0209-0232) VERIFIED: the primary app is
+  hard-wired. CBAppManager -primaryAppBundleID 0x100019870 returns the constant CFString "com.apple.Diagnostics"
+  (struct file/vm offset 0xae270; chars 0x9c193). -init 0x1000196e8: whitelist = {primaryAppBundleID}, prefixes =
+  {com.apple.DiagnosticsService.}; -systemService:handleOpenApplicationRequest: 0x10001afd8 refuses any bundle id not in
+  the whitelist (so iDroid's own openApplicationWithBundleID helpers cannot open Safari under CheckerBoard).
+  -application:didFinishLaunching 0x100014030 auto-launches only if CBUtilities +wasRemoteSetupPerformed 0x10001d4e0 =
+  NSUserDefaults boolForKey "remoteSetupCompleted" (domain com.apple.CheckerBoard, job runs as mobile):
+  launchPrimaryApp -> push CBEndgameViewController -> -viewDidLoad 0x100021ad8 -> -showPrimaryApp 0x100021b88 ->
+  launchAppWithBundleID:suspended:0 native:1 (FBWorkspaceEvent "FBSystemService-OpenApplicationRequest"). The
+  remote-setup dispatch block 0x1000145ec only refreshes CBWiFiManager. No "mobilesafari" string exists in CheckerBoard.
+  BUILT (fwprep justSafariCheckerBoardOpensSafari, -shell checkerboard only): writes "com.apple.mobilesafari" into the
+  zero header padding (0x2d48..0x2e98, after sizeofcmds 0x2d28) at 0x2d50, repoints the CFString's string rebase
+  (fixup format 12 ARM64E_USERLAND24, target = image offset; Apple fixup-chains.h) keeping next=2, length 21->22, and
+  writes private/var/mobile/Library/Preferences/com.apple.CheckerBoard.plist {remoteSetupCompleted: true}. Every byte
+  checked first; rerun = no-op. ikernel hashes only the CodeDirectory (kernel/codesign.cpp), not pages.
+  VERIFIED locally on the real 24B156 binary: 26 bytes changed, pointer 0x10000000002d50, length 0x16, plist written,
+  ./with-apfs.sh vet + test pass (note: plain `go test` fails, apfs.Xattr comes from with-apfs.sh's patched go-apfs).
+  UNVERIFIED until CI: that CheckerBoard then opens Safari and that the page loads. lazy-boot.yml checkerboard path now
+  settles/snaps "safari", taps the Apple favorite, snaps "apple".
+  NEXT: read the lazy-boot run for this commit (shots safari.png/apple.png, "MobileSafari ran", pieces MiB).
 - 2026-12-21 OWNER: "first find a way to skip the home screen". VERIFIED from Apple's 24B156 launchd.plist (fetched by
   fwprep -remote-extra System/Library/xpc/launchd.plist, tmp/js-shells/root2): com.apple.SpringBoard has
   LimitLoadFromHardware osenvironment [device-recovery, diagnostics]; com.apple.checkerboard (Applications/CheckerBoard.app,

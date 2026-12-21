@@ -115,8 +115,12 @@ jobs:
           done
           echo "$SHELLP=$sb after $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
           if [ $sb = 1 ] && [ $SHELLP = CheckerBoard ]; then
-            # no Home Screen: record what CheckerBoard shows and what runs (opening Safari from it comes next)
-            settle shell 180; snap shell; settle shell-later 120; snap shell-later
+            # no Home Screen: fwprep -shell checkerboard made Safari CheckerBoard's primary app and set
+            # remoteSetupCompleted, so CheckerBoard opens Safari by itself (justsafari.go); then the same
+            # Apple favorite tap as the SpringBoard path
+            settle safari 180; snap safari
+            timeout 40 $P tap 0.133 0.604 >/dev/null 2>&1; echo "tapped Apple favorite at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+            settle apple 120; snap apple
           elif [ $sb = 1 ]; then
             settle home 180; snap home
             timeout 40 $P tap 0.385 0.935 >/dev/null 2>&1; echo "tapped Safari at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
