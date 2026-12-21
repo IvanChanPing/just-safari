@@ -29,6 +29,11 @@ jobs:
         # springboard: the usual Home Screen boot; checkerboard: hw.osenvironment=diagnostics, where launchd starts
         # CheckerBoard instead of SpringBoard (24B156 launchd.plist), i.e. no Home Screen
         shell: [springboard, checkerboard]
+        boot: [ours]
+        # control for the blank page: the same root (our fwprep) booted by upstream's ikernel (ghcr.io/tiann/idroid:latest,
+        # which loaded apple.com in run 50418455482); a page here and not in "ours" = our ikernel build
+        include:
+          - {lazy: off, shell: springboard, boot: upstream}
     env:
       D: ${{ github.workspace }}/work
       IMG: just-safari-idroid
@@ -104,8 +109,10 @@ jobs:
             cp "$RUNNER_TEMP/s.png" "out/shots/$n.png" 2>/dev/null || true
             echo "$n: $(( $(date +%s) - s )) s (changed=$changed)" | tee -a out/timeline.txt
           }
+          BOOTIMG=$IMG; if [ "${{ matrix.boot }}" = upstream ]; then BOOTIMG=ghcr.io/tiann/idroid:latest; docker pull -q --platform linux/arm64 $BOOTIMG; fi
+          echo "boot image: $BOOTIMG" | tee -a out/timeline.txt
           docker run -d --name idroid --platform linux/arm64 --security-opt seccomp=unconfined \
-            -p 127.0.0.1:27042:27042 -v "$D:/data" -v "$PWD/guest/idroid-dns:/opt/idroid/guest/idroid-dns:ro" "$IMG"
+            -p 127.0.0.1:27042:27042 -v "$D:/data" -v "$PWD/guest/idroid-dns:/opt/idroid/guest/idroid-dns:ro" "$BOOTIMG"
           t0=$(date +%s); sb=0; SHELLP=SpringBoard; [ "${{ matrix.shell }}" = checkerboard ] && SHELLP=CheckerBoard
           while [ $(( $(date +%s) - t0 )) -lt $(( ${{ inputs.boot_minutes || 20 }} * 60 )) ]; do
             docker ps -q -f name=idroid | grep -q . || { echo "container exited after $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt; break; }
@@ -127,6 +134,9 @@ jobs:
             settle safari 180; snap safari
             timeout 40 $P tap 0.133 0.604 >/dev/null 2>&1; echo "tapped Apple favorite at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
             settle apple 120; snap apple; settle apple-later 90; snap apple-later
+            # do touches reach Safari under CheckerBoard? the Start Page card's close button must remove the card
+            timeout 40 $P tap 0.888 0.164 >/dev/null 2>&1; echo "tapped Start Page close at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+            settle closex 30; snap closex
           elif [ $sb = 1 ]; then
             settle home 180; snap home
             timeout 40 $P tap 0.385 0.935 >/dev/null 2>&1; echo "tapped Safari at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
@@ -160,5 +170,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: lazy-boot-${{ matrix.lazy }}-${{ matrix.shell }}
+          name: lazy-boot-${{ matrix.lazy }}-${{ matrix.shell }}-${{ matrix.boot }}
           path: out/
