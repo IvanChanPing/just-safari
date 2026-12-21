@@ -12,8 +12,14 @@
   com.apple.Diagnostics (UNVERIFIED how the bundle id is chosen; needs REA on CheckerBoard, binary at
   tmp/js-shells/root3/Applications/CheckerBoard.app/CheckerBoard, 958 KB). UNVERIFIED: that launchd reads the sysctl
   (not the device tree) for osenvironment - the run records which shell started.
-  RUNNING: lazy-boot on 394a47d (springboard vs checkerboard, both lazy). NEXT: read it; then REA CheckerBoard's
-  primary-app choice to open Safari.
+  RUN 50817604109 (394a47d) VERIFIED (tmp/lazy-boot-50817604109): with the osenvironment file iOS started CheckerBoard
+  (no SpringBoard), "hw.osenvironment is diagnostics" logged, screen = CheckerBoard "Diagnostics & Repair" page with
+  Exit button (shell-later.png). Gains so far small: 152-164 process names vs 166; 1982 MiB pieces vs 2167 MiB.
+  Gone: SpringBoard, Spotlight, logd(+helper), budd, installcoordinationd, PhotosFileProvider, WidgetRenderer.
+  STILL RUNNING in both: ~45 widget extensions (*Widget*), chronod, PosterBoard, liveactivitiesd, etc. = the
+  just-Safari keep list (justsafari_keep.go) was taken from a SpringBoard boot; with CheckerBoard they serve nothing.
+  NEXT: (1) a CheckerBoard keep list without widgets/PosterBoard/chronod; (2) REA CheckerBoard's primary-app choice
+  (CBBootIntentManager / com.apple.Diagnostics) so it opens Safari.
 - 2026-12-21 SLICE 1 BUILT (branch lazy-cache): kernel/lazycache.{h,cpp} = lazy cache files. FILE.pieces/<n> = 1 MiB
   piece files, empty until touched; every mapping = one mmap per piece, so touching an empty piece = SIGBUS (read past
   EOF), signals.cpp fills it in place (slice 1 source: FILE.full) and the instruction retries; all processes see the
