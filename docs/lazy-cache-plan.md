@@ -55,9 +55,11 @@ The rattle binary on the box (tmp/rattle-20261220-1507) builds x86-64 Linux prog
 phone's arm64 code, so the filler and ikernel stay Go and C++. It fits slice 2's byte-for-byte checker if that runs
 on the box; the checker runs on the arm runner, so it is Go too unless an x86 runner is added.
 
-## The owner's other idea (2026-12-21): Safari alone in our browser
-iDroid's ikernel runs one iOS program at a time ("ikernel: runs one iOS program from the firmware root",
-kernel/main.cpp:3). Running MobileSafari and only what it needs under ikernel, with stub services in place of the
-daemons it talks to, could put Safari itself behind our browser UI. (Owner rule 2026-12-21: WebKit is not Safari's
-engine; it is a different app altogether — never describe this as putting WebKit in.) It needs the same shared cache,
+## The owner's other idea (2026-12-21): Safari's engine from iDroid, in our browser
+Owner, 2026-12-21: "I meant Safari's engine from iDroid" = Apple's own iOS Safari binaries exactly as iDroid runs them
+(24B156: MobileSafari plus the WebKit inside the real Safari engine, i.e. Apple's iOS build in the shared cache). Not the
+WebKit Apple gives out to developers (open-source webkit.org, WPE, WebKitGTK): that is not Safari's engine. iDroid's
+ikernel runs one iOS program at a time ("ikernel: runs one iOS program from the firmware root", kernel/main.cpp:3).
+Running that engine under ikernel with stub services in place of the daemons it talks to, instead of a whole iOS boot,
+and showing it inside our browser is the idea. It needs the same shared cache,
 so it rests on this lazy cache too. Not started; revisited after slice 3.

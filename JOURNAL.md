@@ -1,6 +1,17 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 SLICE 1 BUILT (branch lazy-cache): kernel/lazycache.{h,cpp} = lazy cache files. FILE.pieces/<n> = 1 MiB
+  piece files, empty until touched; every mapping = one mmap per piece, so touching an empty piece = SIGBUS (read past
+  EOF), signals.cpp fills it in place (slice 1 source: FILE.full) and the instruction retries; all processes see the
+  fill (same inode). Chosen over PROT_NONE because guest mprotect/fork/exec need no changes. Hooks: loader.cpp
+  (map_cache_file/reset_and_map_shared_cache/map_shared_cache, is_cache_file skips .full/.pieces), prefill before
+  ikernel's own guest copies (copy_in/copy_out, read/write_guest_bytes, mig remote read, signals read_guest),
+  EFAULT note in the 3 host() helpers. VERIFIED: Android arm64 ikernel compiles (NDK 29.0.14206865, scripts/build.sh);
+  bionic declares copy_file_range only from API 34, so the raw syscall is used. Workflow .github/workflows/lazy-boot.yml:
+  our image, full install, lazy=on vs lazy=off, SpringBoard + Safari + apple.com, pieces.txt/summary.txt.
+  NEXT: read the lazy-boot run (on vs off). Pass = SpringBoard + MobileSafari with lazy=on; then slice 2/3 (filler
+  from the IPSW by range). NOT on the phone.
 - 2026-12-21 OWNER: "Do" the rewrite (lazy shared cache) + consider Safari engine alone in our browser. Plan: docs/lazy-cache-plan.md
   (design, unknowns U1-U4, slices 1-4). NEXT: slice 1 = ikernel lazy mapping (PROT_NONE chunks + SIGSEGV fill from a full
   local copy), boot on the arm runner to SpringBoard.
@@ -220,3 +231,6 @@
 - VERIFIED: aosp-main-throttled grid newest build 13282034 = 2025-03-27; public AOSP CI publishes nothing newer.
 - RESULT: the Cuttlefish-on-GitHub route has no image to boot. Route BLOCKED as of 2026-12-20 (needs another ARM64 image source or an AOSP build).
 - NEXT: report to user; await direction.
+
+### 2026-12-21 owner clarification (Safari engine / two WebKits)
+- "Safari's engine" in the stub idea = Safari's engine FROM iDROID: Apple's iOS Safari binaries as ikernel runs them (24B156), incl. the WebKit inside the real Safari engine (Apple's iOS build in the shared cache). NOT the developer WebKit (open-source webkit.org / WPE / WebKitGTK). Rule refined in ~/.claude/rules/webkit-is-not-ios-safari.md; plan doc section updated. Idea still rests on the lazy cache (slice 3) first.
