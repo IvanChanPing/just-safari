@@ -22,6 +22,7 @@
 #include "darwin.h"
 #include "identity.h"
 #include "panel_clients.h"
+#include "lazycache.h"
 #include "loader.h"
 #include "log.h"
 #include "memobj.h"
@@ -501,12 +502,14 @@ Sys dyn_read(const Dyn& dv, uint64_t oldp, uint64_t oldlenp) {
 // Only the guest's range counts: ikernel's own memory is mapped in the same process.
 bool copy_in(void* dst, uint64_t src, size_t n) {
   if (!vm::range_in_guest(src, n)) return false;
+  lazycache::prefill(src, n);  // an empty lazy cache piece reads as EFAULT
   iovec local{dst, n}, remote{reinterpret_cast<void*>(src), n};
   return process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == static_cast<ssize_t>(n);
 }
 
 bool copy_out(uint64_t dst, const void* src, size_t n) {
   if (!vm::range_in_guest(dst, n)) return false;
+  lazycache::prefill(dst, n);
   iovec local{const_cast<void*>(src), n}, remote{reinterpret_cast<void*>(dst), n};
   auto write = [&] { return process_vm_writev(getpid(), &local, 1, &remote, 1, 0) == static_cast<ssize_t>(n); };
   return write() || (memobj::prepare_write(dst, n) && write());

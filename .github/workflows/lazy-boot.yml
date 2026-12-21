@@ -1,0 +1,134 @@
+# lazy-boot — slice 1 of docs/lazy-cache-plan.md, on the GitHub arm runner (never the owner's phone).
+# Builds this repo's own image (Dockerfile: our ikernel with kernel/lazycache.cpp, our fwprep), installs iOS 27.2.1 from
+# Apple's IPSW as iDroid's CI does, then boots it twice, in parallel jobs:
+#   lazy=on  — every shared-cache file is made lazy (kernel/lazycache.h): the file becomes a placeholder of its size,
+#              its bytes go to FILE.full, and FILE.pieces/0..N are empty 1 MiB pieces that ikernel fills on first touch;
+#   lazy=off — the same install untouched (the control: a failure only in "on" is the lazy cache's).
+# Each boot: wait for SpringBoard, open Safari, tap the Apple favorite (apple.com), screenshot.
+# Evidence (artifact lazy-boot-<lazy>): timeline.txt, shots/*.png, ps-*.txt, ikernel.log, pieces.txt (every piece
+# filled: file, piece, bytes), summary.txt (pieces filled / bytes filled vs the cache's whole size, EFAULT notes).
+name: lazy-boot
+on:
+  # The lazy-cache work lives on its own branch (no release from main's build.yml until it boots here).
+  push:
+    branches: [lazy-cache]
+    paths: ['kernel/**', 'CMakeLists.txt', 'Dockerfile', 'tools/fwprep/**', '.github/workflows/lazy-boot.yml']
+  workflow_dispatch:
+    inputs:
+      boot_minutes:
+        description: "longest wait for SpringBoard"
+        default: "20"
+jobs:
+  boot:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        lazy: [on, off]
+    env:
+      D: ${{ github.workspace }}/work
+      IMG: just-safari-idroid
+      IPSW_URL: https://updates.cdn-apple.com/2026FallFCS/c88fcdd7-5c0b-4f57-81f3-42fc081327fc/iPhone14,7_27.2.1_24B156_Restore.ipsw
+      CACHE: private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld
+    steps:
+      - uses: actions/checkout@v7
+      - name: Machine
+        run: |
+          mkdir -p out/shots "$D/firmware"
+          { uname -a; nproc; free -g; df -h "$GITHUB_WORKSPACE"; git log -1 --format='commit %h %s'; } | tee out/machine.txt
+          [ "$(df --output=avail -BG "$D" | tail -1 | tr -dc 0-9)" -ge 40 ] || { echo "less than 40 GB free" | tee -a out/machine.txt; exit 1; }
+      - name: Our image (ikernel with lazycache, fwprep)
+        run: |
+          time docker build -q -t "$IMG" . | tail -2
+          docker run --rm --entrypoint sh "$IMG" -c 'ls -l /usr/local/bin/ikernel /usr/local/bin/fwprep' | tee -a out/machine.txt
+          # iOS internet: iDroid's guest DNS daemon (Xcode-built, not in the image) from the release APK, as idroid-safari.yml
+          mkdir -p guest && curl -fsSL -o idroid.apk https://github.com/tiann/iDroid/releases/download/v0.10/iDroid-v0.10.apk
+          unzip -p idroid.apk assets/daemons/idroid-dns > guest/idroid-dns && chmod 755 guest/idroid-dns
+      - name: Firmware (Apple CDN)
+        run: |
+          command -v aria2c >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q aria2; }
+          time aria2c -x 8 -s 8 -k 16M --file-allocation=none --max-tries=5 --retry-wait=3 \
+            --console-log-level=warn --summary-interval=0 -d "$D/firmware" -o fw.ipsw "$IPSW_URL"
+      - name: Install (our fwprep)
+        run: |
+          set -o pipefail
+          time docker run --rm --platform linux/arm64 -v "$D:/data" --entrypoint sh "$IMG" -c \
+            'fwprep install -local-ipsw -firmware /data/firmware -root /data/root -ikernel /usr/local/bin/ikernel -device iPhone14,7 < /data/firmware/fw.ipsw' \
+            2>&1 | grep -v '^progress ' | tail -30 | tee out/install.log
+          rm -f "$D/firmware/fw.ipsw"; df -h "$D" | tee -a out/install.log
+      - name: Make the shared cache lazy (lazy=on)
+        if: matrix.lazy == 'on'
+        run: |
+          cd "$D/root/$CACHE"
+          n=0; total=0
+          for f in dyld_shared_cache_arm64e*; do
+            case "$f" in *.atlas|*.symbols|*.map|*.json|*.full|*.pieces) continue;; esac
+            [ -f "$f" ] && [ "$(sudo head -c 7 "$f")" = dyld_v1 ] || continue
+            size=$(sudo stat -c %s "$f"); pieces=$(( (size + 1048575) / 1048576 ))
+            sudo mv "$f" "$f.full" && sudo truncate -s "$size" "$f" && sudo mkdir "$f.pieces"
+            (cd "$f.pieces" && seq 0 $((pieces - 1)) | sudo xargs touch)
+            n=$((n + 1)); total=$((total + size))
+          done
+          echo "lazy files: $n, $total bytes ($(( total >> 20 )) MiB) in $(ls -d *.pieces | wc -l) piece folders" | tee "$GITHUB_WORKSPACE/out/lazy.txt"
+          sudo du -sh . | tee -a "$GITHUB_WORKSPACE/out/lazy.txt"
+          ls | head -8
+      - name: Boot iOS, open Safari, load apple.com
+        run: |
+          P="python3 tools/panel.py"
+          snap() { docker exec idroid sh -c 'for p in /proc/[0-9]*; do c=$(cat $p/comm 2>/dev/null) && echo "$c"; done' 2>/dev/null | sort | uniq -c | sort -rn > "out/ps-$1.txt" || true; echo "$1: $(wc -l < out/ps-$1.txt) process names" | tee -a out/timeline.txt; }
+          md5() { md5sum < "$1" 2>/dev/null | cut -c1-32; }
+          # settle NAME MAX: shoot every 2 s until the screen changed and then stayed the same for 3 shots (idroid-safari.yml)
+          settle() {
+            local n=$1 max=$2 s=$(date +%s) before="" cur="" same=0 changed=0 last=""
+            timeout 20 $P shot "$RUNNER_TEMP/s.png" >/dev/null 2>&1 && before=$(md5 "$RUNNER_TEMP/s.png")
+            while [ $(( $(date +%s) - s )) -lt "$max" ]; do
+              sleep 2
+              timeout 20 $P shot "$RUNNER_TEMP/s.png" >/dev/null 2>&1 || continue
+              cur=$(md5 "$RUNNER_TEMP/s.png"); [ "$cur" != "$before" ] && changed=1
+              if [ "$cur" = "$last" ]; then same=$((same + 1)); else same=0; fi; last=$cur
+              [ $changed = 1 ] && [ $same -ge 2 ] && break
+            done
+            cp "$RUNNER_TEMP/s.png" "out/shots/$n.png" 2>/dev/null || true
+            echo "$n: $(( $(date +%s) - s )) s (changed=$changed)" | tee -a out/timeline.txt
+          }
+          docker run -d --name idroid --platform linux/arm64 --security-opt seccomp=unconfined \
+            -p 127.0.0.1:27042:27042 -v "$D:/data" -v "$PWD/guest/idroid-dns:/opt/idroid/guest/idroid-dns:ro" "$IMG"
+          t0=$(date +%s); sb=0
+          while [ $(( $(date +%s) - t0 )) -lt $(( ${{ inputs.boot_minutes || 20 }} * 60 )) ]; do
+            docker ps -q -f name=idroid | grep -q . || { echo "container exited after $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt; break; }
+            docker exec idroid sh -c 'grep -qx SpringBoard /proc/[0-9]*/comm' 2>/dev/null && { sb=1; break; }
+            sleep 5
+          done
+          echo "SpringBoard=$sb after $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+          if [ $sb = 1 ]; then
+            settle home 180; snap home
+            timeout 40 $P tap 0.385 0.935 >/dev/null 2>&1; echo "tapped Safari at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+            settle safari 120; snap safari
+            timeout 40 $P tap 0.133 0.604 >/dev/null 2>&1; echo "tapped Apple favorite at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+            settle apple 120; snap apple
+          fi
+          docker logs idroid > out/ikernel.log 2>&1 || true
+          docker stop -t 10 idroid > /dev/null 2>&1 || true
+          grep -q MobileSafari out/ps-safari.txt 2>/dev/null && echo "MobileSafari ran" | tee -a out/timeline.txt || echo "MobileSafari did not run" | tee -a out/timeline.txt
+      - name: What the lazy cache filled
+        if: always()
+        run: |
+          {
+            echo "fills logged: $(grep -c 'lazycache: fill ' out/ikernel.log 2>/dev/null)"
+            echo "EFAULT notes: $(grep -c 'lazycache: a host system call failed with EFAULT' out/ikernel.log 2>/dev/null)"
+            grep -m 20 -E 'lazycache: (cannot|no source|copying|SIGBUS|more than)' out/ikernel.log 2>/dev/null
+            grep -m 5 -E 'host fault|fatal' out/ikernel.log 2>/dev/null
+          } | tee out/summary.txt
+          if [ "${{ matrix.lazy }}" = on ]; then
+            cd "$D/root/$CACHE"
+            sudo find . -path './*.pieces/*' -type f -size +0 -printf '%h %f %s\n' | sort > "$GITHUB_WORKSPACE/out/pieces.txt"
+            cd "$GITHUB_WORKSPACE"
+            awk '{n++; b+=$3} END {printf "pieces filled on disk: %d, %.1f MiB\n", n, b/1048576}' out/pieces.txt | tee -a out/summary.txt
+            awk '{print $1}' out/pieces.txt | sort | uniq -c | sort -rn | head -20 | tee -a out/summary.txt
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lazy-boot-${{ matrix.lazy }}
+          path: out/

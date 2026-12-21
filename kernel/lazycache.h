@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+// lazycache — the shared cache's files kept a piece at a time (Just Safari, 2026-12-21).
+//
+// Why: a phone with 3 GB free cannot hold the 6.25 GB of cache files Safari's boot touches parts
+// of (docs/lazy-cache-plan.md). A cache file FILE is "lazy" when the directory FILE.pieces exists
+// beside it. FILE itself is then only a placeholder of the right size (stat, the guest's dev/ino),
+// and its bytes live in FILE.pieces/<n>: piece n holds bytes [n MiB, n+1 MiB) of FILE, and is an
+// empty file until the piece is first needed.
+//
+// How: every mapping of a lazy file is made of one mmap per piece, with the mapping's own
+// protection, so mprotect, fork and exec behave as for a whole file. Touching a piece that is
+// still empty is a read past its file's end: SIGBUS. on_fault fills that piece in place (the same
+// inode every process maps, so every process sees it at once) and the instruction runs again.
+// ikernel's own copies of guest memory (process_vm_readv / writev) do not fault: they call
+// prefill first. Filling (slice 1 of the plan): copy the piece from FILE.full, a whole copy kept
+// beside it. Later slices fetch it from Apple's IPSW instead.
+//
+// Observability: every fill is logged ("lazycache: fill ..."), as is any host syscall that fails
+// with EFAULT while lazy files are mapped (note_efault): a guest buffer in an empty piece that a
+// host call read without faulting.
+
+#include <cstddef>
+#include <cstdint>
+#include <sys/types.h>
+
+namespace idroid::lazycache {
+
+constexpr uint64_t kPiece = 1ull << 20;
+
+// Forget every lazy file and mapping (a new shared cache is being mapped).
+void reset();
+// Whether host_path is lazy (host_path.pieces is a directory).
+bool is_lazy(const char* host_path);
+// pread of a lazy file: fills the pieces it reads.
+ssize_t read(const char* host_path, void* buf, size_t n, uint64_t off);
+// mmap MAP_PRIVATE|MAP_FIXED of [file_off, file_off + size) of a lazy file at addr, one mmap per
+// piece, and remember it for on_fault. False (errno set) when a piece cannot be mapped.
+bool map(const char* host_path, uint64_t addr, uint64_t size, uint64_t file_off, int prot);
+// SIGBUS at addr: if addr is in a lazy mapping and its piece was empty, fills it; true when the
+// faulting instruction can run again.
+bool on_fault(uint64_t addr, uint64_t pc);
+// Fills every empty piece under [addr, addr + len) of a lazy mapping (before a copy that must
+// not fault). Cheap when the range is not a lazy mapping.
+void prefill(uint64_t addr, uint64_t len);
+// A host syscall failed with EFAULT.
+void note_efault();
+
+}  // namespace idroid::lazycache

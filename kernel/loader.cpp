@@ -28,6 +28,7 @@
 #include "darwin.h"
 #include "gpu.h"
 #include "isa_compat.h"
+#include "lazycache.h"
 #include "log.h"
 #include "memobj.h"
 #include "macho.h"
@@ -121,8 +122,10 @@ bool is_cache_file(const char* name) {
   if (strncmp(name, kPrefix, sizeof kPrefix - 1) != 0) return false;
   const char* dot = strrchr(name, '.');
   if (!dot) return true;
+  // .full / .pieces: a lazy file's whole copy and its pieces (lazycache.h), not cache files.
   return strcmp(dot, ".atlas") != 0 && strcmp(dot, ".symbols") != 0 &&
-         strcmp(dot, ".map") != 0 && strcmp(dot, ".json") != 0;
+         strcmp(dot, ".map") != 0 && strcmp(dot, ".json") != 0 &&
+         strcmp(dot, ".full") != 0 && strcmp(dot, ".pieces") != 0;
 }
 
 int to_host_prot(uint32_t p) {
@@ -136,24 +139,33 @@ int to_host_prot(uint32_t p) {
 void map_cache_file(const char* host_path, bool first) {
   int fd = open(host_path, O_RDONLY | O_CLOEXEC);
   if (fd < 0) fatal("open %s: %s", host_path, strerror(errno));
+  // A lazy file (lazycache.h) is a placeholder: its bytes are read, and mapped, piece by piece.
+  const bool lazy = lazycache::is_lazy(host_path);
+  auto read_at = [&](void* buf, size_t n, uint64_t off) {
+    return lazy ? lazycache::read(host_path, buf, n, off) : pread(fd, buf, n, static_cast<off_t>(off));
+  };
   uint8_t hdr[0x200];
-  if (pread(fd, hdr, sizeof hdr, 0) != sizeof hdr || memcmp(hdr, "dyld_v1", 7) != 0) {
+  if (read_at(hdr, sizeof hdr, 0) != sizeof hdr || memcmp(hdr, "dyld_v1", 7) != 0) {
     close(fd);
     return;
   }
+  if (lazy) logf("lazycache: %s is lazy", strrchr(host_path, '/') + 1);
   int wr_file_idx = -1;
   uint32_t moff = rd<uint32_t>(hdr + 0x10), mcount = rd<uint32_t>(hdr + 0x14);
   for (uint32_t i = 0; i < mcount; ++i) {
     uint8_t m[32];
-    if (pread(fd, m, sizeof m, moff + i * 32) != sizeof m) fatal("short read %s", host_path);
+    if (read_at(m, sizeof m, moff + i * 32ull) != sizeof m) fatal("short read %s", host_path);
     CacheMapping cm{rd<uint64_t>(m), rd<uint64_t>(m + 8), rd<uint64_t>(m + 16),
                     rd<uint32_t>(m + 24), rd<uint32_t>(m + 28)};
     if (!vm::range_in_guest(cm.addr, cm.size)) fatal("cache mapping %#llx outside the guest", (unsigned long long)cm.addr);
     // __TPRO_CONST and __DATA_CONST start read-only; dyld makes them writable with
     // mprotect when it must. TPRO hardware is not there: dyld is told so (no
     // dyld_hw_tpro in apple[]).
-    void* r = mmap(reinterpret_cast<void*>(cm.addr), cm.size, to_host_prot(cm.init_prot),
-                   MAP_PRIVATE | MAP_FIXED, fd, static_cast<off_t>(cm.file_off));
+    void* r = lazy ? (lazycache::map(host_path, cm.addr, cm.size, cm.file_off, to_host_prot(cm.init_prot))
+                          ? reinterpret_cast<void*>(cm.addr)
+                          : MAP_FAILED)
+                   : mmap(reinterpret_cast<void*>(cm.addr), cm.size, to_host_prot(cm.init_prot),
+                          MAP_PRIVATE | MAP_FIXED, fd, static_cast<off_t>(cm.file_off));
     if (r == MAP_FAILED) fatal("map %s @%#llx: %s", host_path, (unsigned long long)cm.addr, strerror(errno));
     vm::mark(cm.addr, cm.size, true);
     memobj::bump_maps_gen();
@@ -807,6 +819,7 @@ const char* shared_cache_dir() {
 }
 
 void map_shared_cache(const char* guest_dir) {
+  lazycache::reset();
   g_nknown = 0;
   g_cache = SharedCache{};
   g_nwr_files = 0;
@@ -951,11 +964,15 @@ void reset_and_map_shared_cache(const char* guest_dir) {
     for (int f = 0; f < g_nwr_files; ++f) {
       int fd = open(g_wr_files[f], O_RDONLY | O_CLOEXEC);
       if (fd < 0) fatal("open %s: %s", g_wr_files[f], strerror(errno));
+      const bool lazy = lazycache::is_lazy(g_wr_files[f]);
       for (int m = 0; m < g_nwr_maps; ++m) {
         if (g_wr_maps[m].file_idx != f) continue;
         const WrMap& wm = g_wr_maps[m];
-        void* r = mmap(reinterpret_cast<void*>(wm.addr), wm.size, to_host_prot(wm.init_prot),
-                       MAP_PRIVATE | MAP_FIXED, fd, static_cast<off_t>(wm.file_off));
+        void* r = lazy ? (lazycache::map(g_wr_files[f], wm.addr, wm.size, wm.file_off, to_host_prot(wm.init_prot))
+                              ? reinterpret_cast<void*>(wm.addr)
+                              : MAP_FAILED)
+                       : mmap(reinterpret_cast<void*>(wm.addr), wm.size, to_host_prot(wm.init_prot),
+                              MAP_PRIVATE | MAP_FIXED, fd, static_cast<off_t>(wm.file_off));
         if (r == MAP_FAILED)
           fatal("remap %s @%#llx: %s", g_wr_files[f], (unsigned long long)wm.addr, strerror(errno));
         vm::mark(wm.addr, wm.size, true);

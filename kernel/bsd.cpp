@@ -52,6 +52,7 @@
 #include "fileport.h"
 #include "gpu.h"
 #include "iosurface.h"
+#include "lazycache.h"
 #include "lock.h"
 #include "hostlink.h"
 #include "identity.h"
@@ -110,7 +111,10 @@ template <typename T>
 T* gp(uint64_t addr) { return reinterpret_cast<T*>(addr); }
 const char* gstr(uint64_t addr) { return reinterpret_cast<const char*>(addr); }
 
-Sys host(long r) { return r < 0 ? Sys::fail(d::err(errno)) : Sys::ok(static_cast<uint64_t>(r)); }
+Sys host(long r) {
+  if (r < 0 && errno == EFAULT) lazycache::note_efault();  // a guest buffer in an empty lazy piece?
+  return r < 0 ? Sys::fail(d::err(errno)) : Sys::ok(static_cast<uint64_t>(r));
+}
 
 
 // Guest path of an open directory fd (for *at calls): the host path minus the root.

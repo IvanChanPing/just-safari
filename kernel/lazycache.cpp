@@ -1,0 +1,306 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// lazycache — the shared cache's files a piece at a time. What and why: lazycache.h.
+// Called from loader.cpp (map_cache_file, reset_and_map_shared_cache, map_shared_cache),
+// signals.cpp (SIGBUS), and before ikernel's own guest-memory copies (bsd_sysctl.cpp copy_in /
+// copy_out, memobj.cpp read_guest_bytes / write_guest_bytes, mig.cpp's remote read, bsd.cpp's
+// futex word read). Runs in signal context: only system calls and fixed tables, no allocation.
+// Status 2026-12-21: written for slice 1 of docs/lazy-cache-plan.md, tested only by the
+// lazy-boot workflow on the GitHub arm runner.
+
+#include "lazycache.h"
+
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+#include <atomic>
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+
+#include "log.h"
+
+namespace idroid::lazycache {
+namespace {
+
+constexpr int kMaxFiles = 160;        // the 24B156 cache has 85 files
+constexpr int kMaxRanges = 1024;      // its mappings: 3-4 per file
+constexpr uint32_t kMaxPieces = 1u << 15;  // 32 GiB of cache at 1 MiB a piece
+
+struct File {
+  char path[512];
+  uint64_t size;
+  uint32_t first;  // index of piece 0 in g_full
+  uint32_t count;
+};
+struct Range {
+  uint64_t lo, hi, file_off;
+  int file;
+};
+
+File g_files[kMaxFiles];
+int g_nfiles;
+Range g_ranges[kMaxRanges];
+std::atomic<int> g_nranges{0};
+uint32_t g_npieces;
+// Per process: the pieces this process has seen full (a full piece never empties).
+std::atomic<uint8_t> g_full[kMaxPieces];
+std::atomic<uint32_t> g_fills{0}, g_efaults{0};
+std::atomic<uint64_t> g_fill_bytes{0};
+
+const char* base_name(const char* p) {
+  const char* s = strrchr(p, '/');
+  return s ? s + 1 : p;
+}
+
+int file_index(const char* host_path) {
+  for (int i = 0; i < g_nfiles; ++i)
+    if (strcmp(g_files[i].path, host_path) == 0) return i;
+  if (g_nfiles == kMaxFiles || strlen(host_path) >= sizeof g_files[0].path) return -1;
+  struct stat st;
+  if (stat(host_path, &st) != 0) return -1;
+  const uint64_t size = static_cast<uint64_t>(st.st_size);
+  const uint64_t count = (size + kPiece - 1) / kPiece;
+  if (g_npieces + count > kMaxPieces) return -1;
+  File& f = g_files[g_nfiles];
+  strcpy(f.path, host_path);
+  f.size = size;
+  f.first = g_npieces;
+  f.count = static_cast<uint32_t>(count);
+  g_npieces += f.count;
+  return g_nfiles++;
+}
+
+void piece_path(const File& f, uint64_t n, char* out, size_t cap) {
+  snprintf(out, cap, "%s.pieces/%llu", f.path, static_cast<unsigned long long>(n));
+}
+
+uint64_t piece_len(const File& f, uint64_t n) {
+  const uint64_t lo = n * kPiece;
+  return f.size - lo < kPiece ? f.size - lo : kPiece;
+}
+
+// Copies [from, from + len) of src to [to, ...) of dst: copy_file_range, else read and write.
+bool copy_bytes(int src, uint64_t from, int dst, uint64_t to, uint64_t len) {
+  loff_t in = static_cast<loff_t>(from), out = static_cast<loff_t>(to);
+  while (len) {
+    // The raw call: bionic declares copy_file_range only from API 34; the APK targets 33.
+    const ssize_t c = syscall(SYS_copy_file_range, src, &in, dst, &out, static_cast<size_t>(len), 0u);
+    if (c < 0 && errno == EINTR) continue;
+    if (c <= 0) break;
+    len -= static_cast<uint64_t>(c);
+  }
+  if (!len) return true;
+  constexpr size_t kBuf = 64 << 10;
+  void* buf = mmap(nullptr, kBuf, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (buf == MAP_FAILED) return false;
+  bool ok = true;
+  while (len && ok) {
+    const size_t want = len < kBuf ? static_cast<size_t>(len) : kBuf;
+    const ssize_t r = pread(src, buf, want, in);
+    if (r < 0 && errno == EINTR) continue;
+    if (r <= 0) { ok = false; break; }
+    for (ssize_t done = 0; done < r;) {
+      const ssize_t w = pwrite(dst, static_cast<char*>(buf) + done, static_cast<size_t>(r - done), out + done);
+      if (w < 0 && errno == EINTR) continue;
+      if (w <= 0) { ok = false; break; }
+      done += w;
+    }
+    in += r;
+    out += r;
+    len -= static_cast<uint64_t>(r);
+  }
+  munmap(buf, kBuf);
+  return ok;
+}
+
+// 1: filled now; 0: it was already full; -1: cannot be filled (logged).
+int fill(int fi, uint64_t n, uint64_t pc) {
+  const File& f = g_files[fi];
+  if (n >= f.count) return -1;
+  const uint32_t gp = f.first + static_cast<uint32_t>(n);
+  if (g_full[gp].load(std::memory_order_acquire)) return 0;
+  char pp[600];
+  piece_path(f, n, pp, sizeof pp);
+  const int fd = open(pp, O_RDWR | O_CLOEXEC);
+  if (fd < 0) {
+    logf("lazycache: cannot open %s: %s", pp, strerror(errno));
+    return -1;
+  }
+  // One filler per piece across every process; the others wait here, then find it full.
+  while (flock(fd, LOCK_EX) != 0 && errno == EINTR) {
+  }
+  const uint64_t want = piece_len(f, n);
+  int rc = -1;
+  struct stat st;
+  if (fstat(fd, &st) == 0) {
+    const uint64_t have = static_cast<uint64_t>(st.st_size);
+    if (have >= want) {
+      rc = 0;
+    } else {
+      // Slice 1: the bytes come from the whole copy beside the file. A piece a crashed filler
+      // left part-written goes on from where it stopped: what it has is the file's.
+      char src[600];
+      snprintf(src, sizeof src, "%s.full", f.path);
+      const int sfd = open(src, O_RDONLY | O_CLOEXEC);
+      if (sfd < 0) {
+        logf("lazycache: no source for %s piece %llu: %s: %s", base_name(f.path),
+             static_cast<unsigned long long>(n), src, strerror(errno));
+      } else {
+        if (copy_bytes(sfd, n * kPiece + have, fd, have, want - have)) {
+          rc = 1;
+        } else {
+          logf("lazycache: copying %s piece %llu failed: %s", base_name(f.path),
+               static_cast<unsigned long long>(n), strerror(errno));
+        }
+        close(sfd);
+      }
+    }
+  }
+  flock(fd, LOCK_UN);
+  close(fd);
+  if (rc >= 0) g_full[gp].store(1, std::memory_order_release);
+  if (rc == 1) {
+    const uint32_t k = g_fills.fetch_add(1, std::memory_order_relaxed) + 1;
+    const uint64_t b = g_fill_bytes.fetch_add(want, std::memory_order_relaxed) + want;
+    logf("lazycache: fill %s piece %llu (%llu bytes) pc %#llx; this process filled %u pieces, %llu KiB",
+         base_name(f.path), static_cast<unsigned long long>(n), static_cast<unsigned long long>(want),
+         static_cast<unsigned long long>(pc), k, static_cast<unsigned long long>(b >> 10));
+  }
+  return rc;
+}
+
+int find_range(uint64_t addr) {
+  const int nr = g_nranges.load(std::memory_order_acquire);
+  for (int i = 0; i < nr; ++i)
+    if (addr >= g_ranges[i].lo && addr < g_ranges[i].hi) return i;
+  return -1;
+}
+
+}  // namespace
+
+void reset() {
+  g_nranges.store(0, std::memory_order_release);
+  g_nfiles = 0;
+  g_npieces = 0;
+  for (auto& b : g_full) b.store(0, std::memory_order_relaxed);
+}
+
+bool is_lazy(const char* host_path) {
+  char p[600];
+  snprintf(p, sizeof p, "%s.pieces", host_path);
+  struct stat st;
+  return stat(p, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+ssize_t read(const char* host_path, void* buf, size_t n, uint64_t off) {
+  const int fi = file_index(host_path);
+  if (fi < 0) {
+    errno = ENOSPC;
+    return -1;
+  }
+  const File& f = g_files[fi];
+  size_t done = 0;
+  while (done < n && off + done < f.size) {
+    const uint64_t at = off + done, p = at / kPiece, in = at - p * kPiece;
+    if (fill(fi, p, 0) < 0) {
+      errno = EIO;
+      return -1;
+    }
+    char pp[600];
+    piece_path(f, p, pp, sizeof pp);
+    const int fd = open(pp, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    size_t want = n - done;
+    if (want > kPiece - in) want = static_cast<size_t>(kPiece - in);
+    const ssize_t r = pread(fd, static_cast<char*>(buf) + done, want, static_cast<off_t>(in));
+    close(fd);
+    if (r <= 0) return done ? static_cast<ssize_t>(done) : r;
+    done += static_cast<size_t>(r);
+  }
+  return static_cast<ssize_t>(done);
+}
+
+bool map(const char* host_path, uint64_t addr, uint64_t size, uint64_t file_off, int prot) {
+  const int fi = file_index(host_path);
+  if (fi < 0) {
+    errno = ENOSPC;
+    return false;
+  }
+  const File& f = g_files[fi];
+  for (uint64_t at = 0; at < size;) {
+    const uint64_t off = file_off + at, p = off / kPiece, in = off - p * kPiece;
+    uint64_t len = size - at;
+    if (len > kPiece - in) len = kPiece - in;
+    char pp[600];
+    piece_path(f, p, pp, sizeof pp);
+    const int fd = open(pp, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    void* r = mmap(reinterpret_cast<void*>(addr + at), len, prot, MAP_PRIVATE | MAP_FIXED, fd,
+                   static_cast<off_t>(in));
+    const int err = errno;
+    close(fd);
+    if (r == MAP_FAILED) {
+      errno = err;
+      return false;
+    }
+    at += len;
+  }
+  const int nr = g_nranges.load(std::memory_order_relaxed);
+  for (int i = 0; i < nr; ++i)
+    if (g_ranges[i].lo == addr && g_ranges[i].hi == addr + size && g_ranges[i].file == fi) return true;
+  if (nr == kMaxRanges) {
+    logf("lazycache: more than %d lazy mappings: %s @%#llx is not served", kMaxRanges, base_name(host_path),
+         static_cast<unsigned long long>(addr));
+    return true;
+  }
+  g_ranges[nr] = {addr, addr + size, file_off, fi};
+  g_nranges.store(nr + 1, std::memory_order_release);
+  return true;
+}
+
+bool on_fault(uint64_t addr, uint64_t pc) {
+  const int r = find_range(addr);
+  if (r < 0) return false;
+  const Range& rg = g_ranges[r];
+  const uint64_t n = (rg.file_off + (addr - rg.lo)) / kPiece;
+  const int rc = fill(rg.file, n, pc);
+  if (rc == 1) return true;
+  if (rc < 0) return false;
+  // Full already: another thread filled it after this one faulted. Go again, but a fault that
+  // keeps coming back on a full piece is not one of ours (past the cache file's own end).
+  // (Plain atomics, not thread_local: in guest code TPIDR_EL0 is ikernel's, not libc's.)
+  static std::atomic<uint64_t> last{0};
+  static std::atomic<int> repeats{0};
+  const int k = last.exchange(addr, std::memory_order_relaxed) == addr
+                    ? repeats.fetch_add(1, std::memory_order_relaxed) + 1
+                    : (repeats.store(0, std::memory_order_relaxed), 0);
+  if (k < 3) return true;
+  logf("lazycache: SIGBUS at %#llx (pc %#llx) in %s piece %llu, which is full", static_cast<unsigned long long>(addr),
+       static_cast<unsigned long long>(pc), base_name(g_files[rg.file].path), static_cast<unsigned long long>(n));
+  return false;
+}
+
+void prefill(uint64_t addr, uint64_t len) {
+  const int nr = g_nranges.load(std::memory_order_acquire);
+  if (!nr || !len) return;
+  const uint64_t end = addr + len < addr ? ~0ull : addr + len;
+  for (int i = 0; i < nr; ++i) {
+    const Range& rg = g_ranges[i];
+    if (end <= rg.lo || addr >= rg.hi) continue;
+    const uint64_t lo = addr > rg.lo ? addr : rg.lo, hi = end < rg.hi ? end : rg.hi;
+    const uint64_t p0 = (rg.file_off + (lo - rg.lo)) / kPiece, p1 = (rg.file_off + (hi - 1 - rg.lo)) / kPiece;
+    for (uint64_t p = p0; p <= p1; ++p) fill(rg.file, p, 0);
+  }
+}
+
+void note_efault() {
+  if (!g_nranges.load(std::memory_order_relaxed)) return;
+  const uint32_t c = g_efaults.fetch_add(1, std::memory_order_relaxed) + 1;
+  if (c <= 64 || (c & (c - 1)) == 0) logf("lazycache: a host system call failed with EFAULT (%u so far)", c);
+}
+
+}  // namespace idroid::lazycache

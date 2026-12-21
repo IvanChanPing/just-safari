@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "identity.h"
+#include "lazycache.h"
 #include "log.h"
 #include "maps_reader.h"
 #include "path.h"
@@ -1627,6 +1628,7 @@ uint64_t serve(trap::Ctx& c, Kobj kind, const Request& rq, uint8_t* out, uint32_
       stage.resize(static_cast<size_t>(size));
       struct iovec l{stage.data(), static_cast<size_t>(size)};
       struct iovec rm{reinterpret_cast<void*>(addr), static_cast<size_t>(size)};
+      lazycache::prefill(addr, size);  // the cache is at the same addresses in every task
       ssize_t got = process_vm_readv(hp, &l, 1, &rm, 1, 0);
       if (got < 0 || static_cast<uint64_t>(got) != size || !trap::copy_out(dst, stage.data(), static_cast<size_t>(size))) {
         n = r.simple(1);  // KERN_INVALID_ADDRESS

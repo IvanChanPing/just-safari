@@ -25,6 +25,7 @@
 #include "entry_maps.h"
 #include "ipc.h"
 #include "isa_compat.h"
+#include "lazycache.h"
 #include "lock.h"
 #include "log.h"
 #include "maps_reader.h"
@@ -833,6 +834,7 @@ int snapshot_entry(int file_id, uint64_t offset, uint64_t len) {
 // rest of the page src + off is in (src need not be page-aligned) is then zeros in dst.
 template <typename Fault>
 int read_guest_bytes(void* dst, uint64_t src, uint64_t len, Fault fault) {
+  lazycache::prefill(src, len);  // an empty lazy cache piece would read as zeros (stage_source)
   const pid_t self = getpid();
   uint64_t off = 0;
   while (off < len) {
@@ -1087,6 +1089,7 @@ int write_fault_reason(uint64_t addr) {
 // Writes [from, from + size) of ikernel's memory at the guest's dst, without faulting the
 // host: a page that cannot be written ends it with the reason.
 int write_guest_bytes(uint64_t dst, const void* from, uint64_t size) {
+  lazycache::prefill(dst, size);
   const pid_t self = getpid();
   uint64_t off = 0;
   int retries = 0;

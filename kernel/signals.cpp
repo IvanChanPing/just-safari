@@ -36,6 +36,7 @@
 #include "ipc.h"
 #include "isa_compat.h"
 #include "kevent.h"
+#include "lazycache.h"
 #include "loader.h"
 #include "lock.h"
 #include "log.h"
@@ -1135,6 +1136,7 @@ namespace {
 
 // Reads guest memory that may not be mapped: false where any of it is not.
 bool read_guest(uint64_t addr, void* out, size_t n) {
+  lazycache::prefill(addr, n);  // an empty lazy cache piece reads as EFAULT
   iovec local = {out, n}, remote = {reinterpret_cast<void*>(addr), n};
   return process_vm_readv(static_cast<pid_t>(syscall(SYS_getpid)), &local, 1, &remote, 1, 0) ==
          static_cast<ssize_t>(n);
@@ -1690,6 +1692,13 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
       __atomic_fetch_or(&g_pending_guest_sigs, bit, __ATOMIC_RELEASE);
     }
     return;
+  }
+  if (sig == SIGBUS) {
+    // A lazy shared-cache piece touched before it was filled (lazycache.h): fill it, go again.
+    const int saved_errno = errno;
+    const bool filled = lazycache::on_fault(reinterpret_cast<uint64_t>(si->si_addr), pc);
+    errno = saved_errno;
+    if (filled) return;
   }
   if (sig == SIGSEGV) {
     // Preserve host errno if a synchronous fault happens inside a kernel syscall helper.

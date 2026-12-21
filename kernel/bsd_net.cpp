@@ -38,6 +38,7 @@
 #include "gen/trap_names.inc"
 #include "identity.h"
 #include "kevent.h"
+#include "lazycache.h"
 #include "log.h"
 #include "proc.h"
 #include "threads.h"
@@ -99,7 +100,10 @@ namespace d = idroid::darwin;
 
 template <typename T>
 T* gp(uint64_t addr) { return reinterpret_cast<T*>(addr); }
-Sys host(long r) { return r < 0 ? Sys::fail(d::err(errno)) : Sys::ok(static_cast<uint64_t>(r)); }
+Sys host(long r) {
+  if (r < 0 && errno == EFAULT) lazycache::note_efault();  // a guest buffer in an empty lazy piece?
+  return r < 0 ? Sys::fail(d::err(errno)) : Sys::ok(static_cast<uint64_t>(r));
+}
 
 constexpr uint32_t kInterfaceIndex = 4;
 constexpr int kIpOutIf = 0x25e0;
