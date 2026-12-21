@@ -1,6 +1,13 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 RUN 50837967887 (d8b6220, in-place patch) VERIFIED: CheckerBoard started after 6 s and opened Safari by
+  itself: shots/apple.png = Safari Start Page (Favorites Apple/Bing/Google/Yahoo, Privacy Report), no Home Screen, no
+  Diagnostics. MobileSafari in ps-apple.txt. Workflow flaw: "safari" settle ended at 11 s on the boot-logo change (safari.png
+  = Apple logo), so the Apple-favorite tap at 17 s landed before Safari was up and no page load was tried; the "MobileSafari
+  ran" line reads only ps-safari.txt. Checkerboard boot cache filled 1978 MiB (Safari loaded).
+  NEXT: workflow waits for MobileSafari process before tapping, then tap Apple favorite -> does apple.com load (known
+  ikernel host fault pc 0x42a1cc may block it).
 - 2026-12-21 RUN 50831595557 (b7ee24a) FAILED for checkerboard: CheckerBoard never started in 1203 s, no display
   ("brightness" never logged), MobileSafari did not run; springboard boot fine. ROOT CAUSE VERIFIED on the box: the
   patch rewrote CheckerBoard via writeFileAtomic = mode 0644 (local copy -rw-r--r-- vs Apple's -rwxrwxr-x), i.e. no
