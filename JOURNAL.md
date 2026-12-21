@@ -1,6 +1,14 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-21 SLICE 3 PASSED, run 50858709266 (1f18902), screenshots viewed: lazy=ipsw (NO .full anywhere, every piece from
+  `fwprep cachefill` -> Apple IPSW by range): CheckerBoard 55 s (vs 5 s with .full), MobileSafari 131 s, Apple tap 150 s ->
+  apple.com FULLY LOADED (apple-later.png). 8041 fills, 0 fd races, 0 EFAULT, 0 filler errors, filler avg 46 ms / max 2054 ms
+  per piece. Disk: 2005.4 MiB of pieces (lazy=on same boot: 2006.4 MiB). Network: 1995 MiB served, 3401 MiB fetched from
+  Apple in 9284 range requests (AEA reads whole segments; ~1.7x over-fetch).
+  NEXT: (a) cut over-fetch: cache AEA segments / use piece = AEA segment alignment, or prefetch neighbours; (b) slice 4 = app:
+  run cachefill on the phone beside ikernel (APK build/scripts/build.sh), install with -remote-ipsw + -shell checkerboard and no
+  cache files. Owner rule: phone build only after CI works (it does now for CheckerBoard+Safari+apple.com).
 - 2026-12-21 SLICE 3 BUILT (not yet run on CI): kernel/lazycache.cpp fill(): when FILE.full is absent, fetch_from_filler
   asks <cache dir>/lazyfill.sock "fill <name> <off> <len>" -> "ok <len>"+bytes, pwrites into the piece under its flock
   (syscalls + anon mmap only; socket fd moved above kPrivate). NDK 30 aarch64 clang++ -fsyntax-only OK (x86 host can't build
