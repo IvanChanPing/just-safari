@@ -1,6 +1,16 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUN 50963743647 (f074592) = BEST SO FAR: Safari's screen in 10 of 10 boots (8 lean, 2 of them with every 60th piece 2.5 s late), 0
+  allocator crashes, 0 suspends given up, 0 host faults, 0 CheckerBoard crashes, reopened within 2 s after kill in 10 of 10.
+  1) BKNoWatchdogs WORKS: 5 lean boots went over scene-create (10 to 19 s); log: 'Not terminating "app<com.apple.mobilesafari...' for violated
+     provision because: "override default is set"', and all 5 drew Safari.
+  2) SHARE SHEET OPENS (AirDrop, Copy, Bookmark, Reading List, More) in ipsw/on and the lean boots viewed. In lean1/4/5/8 later
+     screenshots show an empty full-height sheet: the sheet came after my next tap, which hit an item in it (hypothesis: AirDrop, whose
+     Assets.car was not on the list). 8 files, 4 MiB added; the test now waits for the sheet's process.
+  3) One StickerPickerService crash (brk 0x2b450abac) in lean7slow; not looked into.
+  Lean 2468-2493 MiB = 2.6 GB, 2637 once. NEXT RUN: tools/testpage at http://127.0.0.1 (typed on the number keys): file input, password
+  field, print. After that: phone install (slice 4).
 - 2026-12-22 RUN 50959768338 (6a54085, os_log in ikernel.log) = THREE CAUSES FOUND, fixes written, unit tests pass, NOT yet booted:
   1) BLANK SAFARI: CheckerBoard's FrontBoard gives Safari 10 s for its first scene ("scene-create watchdog transgression ... 10.00
      seconds"); then it drops the scene, and "Termination failed ... Client not entitled": Safari lives on without a window. 0 such lines in the 9

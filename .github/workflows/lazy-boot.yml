@@ -213,11 +213,24 @@ jobs:
             # Safari's own controls, to compare a lean boot with a full one (coordinates from closex.png of run 50942188945):
             # page menu and Share in it, a tap beside the sheet, address bar (keyboard), a letter, Go, tab view
             tap 0.293 0.930 "page menu"; settle ui-menu 40; snap ui-menu
-            tap 0.430 0.388 "Share"; settle ui-share 60; snap ui-share
+            tap 0.430 0.388 "Share"
+            # the sheet is drawn by a process of its own, seconds later when pieces come: a tap meanwhile would land in the sheet
+            ss=$(date +%s); until docker exec idroid sh -c "grep -qx SharingUIServic /proc/[0-9]*/comm" 2>/dev/null; do [ $(( $(date +%s) - ss )) -ge 60 ] && { echo "NO share sheet process" | tee -a out/timeline.txt; break; }; sleep 1; done
+            sleep 12; settle ui-share 20; snap ui-share
             tap 0.500 0.060 "beside the share sheet"; settle ui-share-closed 20
             tap 0.500 0.930 "address bar"; settle ui-address 40; snap ui-address
             tap 0.094 0.767 "key a"; settle ui-typed 30
             tap 0.890 0.894 "Go"; settle ui-go 60; snap ui-go
+            # tools/testpage, served beside the guest: http://127.0.0.1 typed on the number keys (a row of ten at the top)
+            docker exec idroid mkdir -p /tmp/www; docker cp tools/testpage/index.html idroid:/tmp/www/index.html; docker exec -d idroid python3 -m http.server 80 -d /tmp/www
+            tap 0.500 0.930 "address bar"; sleep 6; tap 0.120 0.894 "123"; sleep 2; settle ui-numbers 10
+            for k in 0.05 0.15 0.65 dot 0.95 dot 0.95 dot 0.05; do if [ $k = dot ]; then tap 0.755 0.894 "."; else tap $k 0.700 "digit"; fi; done
+            settle ui-ip 10; tap 0.890 0.894 "Go"; settle ui-test 40; snap ui-test
+            tap 0.300 0.126 "file input"; sleep 5; settle ui-file 40; snap ui-file
+            tap 0.500 0.850 "beside the file menu"; settle ui-file-closed 15
+            tap 0.300 0.339 "password field"; sleep 5; settle ui-password 40; snap ui-password
+            tap 0.500 0.030 "above the page"; settle ui-password-closed 15
+            tap 0.300 0.445 "print button"; sleep 5; settle ui-print 60; snap ui-print
             tap 0.850 0.937 "tabs"; settle ui-tabs 40; snap ui-tabs
             # Safari dies (as in a crash): CheckerBoard must open it again (cbExitOurs, justsafari.go), not its Diagnostics screen
             spid() { docker exec idroid sh -c 'for p in /proc/[0-9]*; do [ "$(cat $p/comm 2>/dev/null)" = MobileSafari ] && echo ${p#/proc/}; done' 2>/dev/null | head -1; }

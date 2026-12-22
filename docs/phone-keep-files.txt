@@ -24139,3 +24139,12 @@ System/Library/PrivateFrameworks/PeopleSuggester.framework/vocab.plist
 System/Library/PrivateFrameworks/ShareSheet.framework/Assets.car
 System/Library/PrivateFrameworks/ShareSheet.framework/Localizable.loctable
 System/Library/Trial/NamespaceDescriptors/com.apple.Trial.NamespaceDescriptor.210.PeopleSuggeser.plist
+# read by the full boot of run 50963743647 with the share sheet open
+System/Library/CoreServices/IconsetResources.bundle/Assets.car
+System/Library/CoreServices/IconsetResources.bundle/Info.plist
+System/Library/Frameworks/Security.framework/Certificate.loctable
+System/Library/LinguisticData/en/US/hyphenation.dat
+System/Library/PrivateFrameworks/ContactsUICore.framework/Assets.car
+System/Library/PrivateFrameworks/CoreMaterial.framework/platformContentLight.materialrecipe
+System/Library/PrivateFrameworks/CoreMaterial.framework/platformFillLight.visualstyleset
+System/Library/PrivateFrameworks/Sharing.framework/PlugIns/AirDrop.appex/Assets.car
