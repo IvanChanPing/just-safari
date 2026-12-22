@@ -614,6 +614,17 @@ int thread_suspend_port(uint32_t port) {
     futex(&th->stopped, FUTEX_WAIT_PRIVATE, 0, &ts);
   }
   logf("ikernel: thread_suspend: thread %d did not stop in a second", th->host_tid);
+  {
+    // Where it is instead: the host system call it waits in, its stack pointer and program counter.
+    char p[64], line[256];
+    snprintf(p, sizeof p, "/proc/self/task/%d/syscall", th->host_tid);
+    const int fd = open(p, O_RDONLY | O_CLOEXEC);
+    const ssize_t n = fd >= 0 ? read(fd, line, sizeof line - 1) : -1;
+    if (fd >= 0) close(fd);
+    line[n > 0 ? n : 0] = 0;
+    logf("ikernel: thread_suspend: thread %d: call_state %d in_call %d stopped %d in_handler %d, host syscall %s", th->host_tid,
+         load(&th->call_state), th->in_call != nullptr, load(&th->stopped), th->in_handler, line);
+  }
   __atomic_fetch_sub(&th->suspend_count, 1, __ATOMIC_SEQ_CST);
   futex(&th->suspend_count, FUTEX_WAKE_PRIVATE, INT32_MAX);
   return 5;  // KERN_FAILURE

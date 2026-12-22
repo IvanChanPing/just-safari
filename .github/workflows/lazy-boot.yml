@@ -36,10 +36,6 @@ jobs:
         # Apple's IPSW by range (tools/fwprep/cachepiece.go, kernel/lazycache.cpp fetch_from_filler)
         include:
           - {lazy: ipsw, shell: checkerboard, boot: ours}
-          # -slow: every 100th piece comes 2.5 s late. ikernel's thread_suspend gives up after 1 s; Safari's allocator then
-          # crashes on purpose (_pas_crash_with_info, 5 of 5 such crashes had a "did not stop in a second" line).
-          - {lazy: ipsw, shell: checkerboard, boot: ours, name: -slow1, slow: 100}
-          - {lazy: ipsw, shell: checkerboard, boot: ours, name: -slow2, slow: 100}
           # lazy=phone: ipsw plus the phone install list (docs/phone-keep-files.txt): every other file emptied (sparse,
           # same name and size) by tools/trim-root.py before boot. Pass = Safari loads apple.com; reports real disk use.
           # All of these: 128 KiB pieces and 14 daemons fewer (-slim, 3 of 3 passed at 2750 MiB in run 50940004996; one earlier
@@ -53,8 +49,12 @@ jobs:
           - {lazy: phone, shell: checkerboard, boot: ours, name: -lean4, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
           - {lazy: phone, shell: checkerboard, boot: ours, name: -lean5, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
           - {lazy: phone, shell: checkerboard, boot: ours, name: -lean6, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
+          - {lazy: phone, shell: checkerboard, boot: ours, name: -lean7, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
+          - {lazy: phone, shell: checkerboard, boot: ours, name: -lean8, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
     env:
       JUSTSAFARI_DROP: ${{ matrix.drop }}
+      # the system log of these programs, in ikernel.log as "[pid N stderr] ..." (kernel/log.h kStderr)
+      IDROID_ARGS: --log stderr --only CheckerBoard,MobileSafari,sharingd,SharingUIService --guest-env OS_ACTIVITY_DT_MODE=1
       D: ${{ github.workspace }}/work
       IMG: just-safari-idroid
       IPSW_URL: https://updates.cdn-apple.com/2026FallFCS/c88fcdd7-5c0b-4f57-81f3-42fc081327fc/iPhone14,7_27.2.1_24B156_Restore.ipsw
@@ -170,7 +170,7 @@ jobs:
           fi
           # every piece is a mapping of its own (lazycache.cpp map); Android's limit per process, not the runner's
           echo "vm.max_map_count: $(cat /proc/sys/vm/max_map_count) here, set to $(sudo sysctl -n -w vm.max_map_count=${{ matrix.maps || 65530 }}) (a phone: 65530)" | tee -a out/timeline.txt
-          docker run -d --name idroid --platform linux/arm64 -e JUSTSAFARI_DROP --security-opt seccomp=unconfined \
+          docker run -d --name idroid --platform linux/arm64 -e JUSTSAFARI_DROP -e IDROID_ARGS --security-opt seccomp=unconfined \
             -p 127.0.0.1:27042:27042 -v "$D:/data" -v "$PWD/guest/idroid-dns:/opt/idroid/guest/idroid-dns:ro" "$BOOTIMG"
           t0=$(date +%s); sb=0; SHELLP=SpringBoard; [ "${{ matrix.shell }}" = checkerboard ] && SHELLP=CheckerBoard
           while [ $(( $(date +%s) - t0 )) -lt $(( ${{ inputs.boot_minutes || 20 }} * 60 )) ]; do

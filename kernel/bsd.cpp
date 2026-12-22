@@ -2777,6 +2777,8 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
         t[m] = 0;
         logf("  write fd %d: %s", fd, t);
       }
+      if (fd == 2 && !guarded && log_on(Log::kStderr))
+        logf("[pid %d stderr] %.*s", proc::self_pid(), static_cast<int>(len > 900 ? 900 : len), static_cast<char*>(buf));
       if (dgram) {
         iovec iov{buf, len};
         return net_dgram_write(fd, &iov, 1);
@@ -2853,6 +2855,16 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
           t[m] = 0;
           logf("  writev fd %d: %s", fd, t);
         }
+      }
+      if (fd == 2 && !guarded && log_on(Log::kStderr)) {
+        char t[1024];
+        size_t m = 0;
+        for (int k = 0; k < count && m < sizeof t; ++k) {
+          const size_t part = v[k].iov_len < sizeof t - m ? v[k].iov_len : sizeof t - m;
+          memcpy(t + m, v[k].iov_base, part);
+          m += part;
+        }
+        logf("[pid %d stderr] %.*s", proc::self_pid(), static_cast<int>(m), t);
       }
       if (dgram) return net_dgram_write(fd, v, count);
       auto short_write = [&](size_t written) {

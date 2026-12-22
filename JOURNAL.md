@@ -1,6 +1,18 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUNS 50955126274 (6566a6a, WITH the suspend fix) and 50955094920 (test/slow-red-3, WITHOUT), 10 boots each:
+  1) ALLOCATOR CRASH: without 11 in the two -slow boots + 2 in lean boots; with 0 in -slow, but ONE left in lean6 (one suspend given up):
+     another path. ikernel now logs where such a thread is (call_state, /proc/self/task/T/syscall).
+  2) BLANK HANG: with the fix 1 of 6 lean boots, without 2 of 6: NOT the fix. SIGPWR stacks (lean1): Safari's main thread and every other one idle
+     in mach_msg/workq, no web process started; CheckerBoard's main thread idle too. So Safari runs but got no window (hypothesis). "Safari
+     61 s after CheckerBoard" looked like a timeout but good boots have 61 s too and blank ones 52-55: dropped. SUSPECT: blank lean boots are
+     only in runs after f7bf91c (reopen patch); not shown.
+  3) SHARE with sharingd: full boots still show no sheet although Safari reads ShareSheet.framework (CheckerBoard's open-application
+     whitelist is {primary app}, 0x10001afd8: SharingUIService may be refused, hypothesis). Lean boots: sharingd aborted 24 times in
+     +[_PSConfig _loadPlistNamed:abortOnFailure:] (PeopleSuggester.Config.Default.plist not on the list) and Safari froze: 71 files, 5.3 MiB added.
+  NEXT RUN: 8 lean + ipsw + on, with CheckerBoard/MobileSafari/sharingd/SharingUIService's os_log in ikernel.log
+  (IDROID_ARGS --log stderr --only ... --guest-env OS_ACTIVITY_DT_MODE=1; new log kind kStderr). Read a blank boot against a good one.
 - 2026-12-22 RUNS 50951398246 (a197a94, WITH the suspend fix) and 50951366754 (test/slow-red-2, WITHOUT):
   1) ALLOCATOR CRASH: without 3 crashes / 3 suspends given up, in both -slow boots; with the fix 0 / 0 in all 7 boots. Two host faults
      (pc 0x8000010, 0x42a62c) only without it.
