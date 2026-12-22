@@ -28,7 +28,7 @@ enum Device {
             },
             // The App cryptex (141-08824-252.dmg) inflates to 16777216 bytes.
             new long[] {51588L, 8965061L, 2415919104L, 8388608000L},
-            new long[] {14_487_942_246L, 6_388_701_698L, 10_000_000L, 10_000_000L, 300_000_000L},
+            new long[] {650_000_000L, 12_000_000L, 1_500_000_000L, 10_000_000L, 30_000_000L},  // of `install -phone`
             50_000_000_000L, 1170f / 2532f, 1170),
     /** Apple Watch Series 9, 41 mm. Its firmware has no OS cryptex: the shared cache is on the System volume. */
     WATCH("Watch7,1", "Apple Watch Series 9", "Apple Watch", "watchOS", "27.2", "24S118", "watch",

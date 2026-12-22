@@ -125,6 +125,12 @@ final class FirmwareInstall {
                 // Just Safari: read the IPSW on Apple's server in place, fetching only the kept files.
                 b.command().add("-remote-ipsw");
                 b.command().add(device.ipswUrl);
+                if (device == Device.PHONE) {
+                    // What Safari needs, about 2.5 GB, the rest fetched when iOS asks for it (tools/fwprep/phoneinstall.go,
+                    // Filler), and CheckerBoard with Safari in place of the Home Screen (justsafari.go).
+                    java.util.Collections.addAll(b.command(), "-phone", "-shell", "checkerboard",
+                            "-languages", AppLanguage.guestLocales(context).toLanguageTags());
+                }
             }
             if (fd != null) {
                 try { Os.lseek(fd.getFileDescriptor(), 0, OsConstants.SEEK_SET); }

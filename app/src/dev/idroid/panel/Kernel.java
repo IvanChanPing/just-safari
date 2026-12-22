@@ -104,7 +104,10 @@ final class Kernel {
 
     /** Is the firmware's root file system in place (scripts/demo.sh puts it there)? */
     static boolean hasFirmware(Context c) {
-        return new File(home(c), "root/sbin/launchd").exists();
+        // Just Safari: setup before 2026-12-22 left an iPhone root with launchd and Safari but no job table, which never
+        // started; it counts as none, and the next setup replaces it.
+        return new File(home(c), "root/sbin/launchd").exists()
+                && (Device.current(c) != Device.PHONE || new File(home(c), "root/System/Library/xpc/launchd.plist").exists());
     }
 
     /** Boots iOS unless it is running already (from this or an earlier app process). */
@@ -142,6 +145,7 @@ final class Kernel {
         // A surviving guest child can still answer the panel after launchd was killed.
         // Only trust the socket when we have no launchd handle (an earlier app process).
         if (process == null && panelAnswers(c)) {
+            Filler.start(c);  // that system's own filler may have ended
             Device current = Device.current(c);
             if (current == Device.MAC) activeMacPanelSpec = savedMacPanelSpec(c);
             if ((current == Device.PHONE || current == Device.MAC) && video == null)
@@ -172,6 +176,7 @@ final class Kernel {
         String bootSerial = resolveBootSerial(defaultSerial(c), customSerial, extra);
         SafeModeNotice.forget(c);
         HomeReady.forget(c);  // the new system says again when its Home Screen is up
+        Filler.start(c);  // and says it for Safari, so only now
         OrientationLockSync.forget(c);
         new InstallJobs(home).discardPreviews();
         String panelSocket = PanelLink.socketPath(c).getPath();
@@ -1105,6 +1110,7 @@ final class Kernel {
      */
     private static void killAll() {
         closeVideo();  // new boot, device switch or shutdown
+        Filler.stop();
         long began = android.os.SystemClock.uptimeMillis();
         File[] entries = new File("/proc").listFiles();
         if (entries == null) return;
@@ -1133,7 +1139,7 @@ final class Kernel {
             ++mine;
             try {
                 String exe = exePath(Os.readlink("/proc/" + pid + "/exe"));
-                if (exe.endsWith("/libikernel.so")) {
+                if (exe.endsWith("/libikernel.so") || Filler.is(pid, exe)) {
                     android.os.Process.killProcess(pid);
                 } else if (exe.endsWith("/" + Gpu.HOST)) {
                     hosts.add(pid);

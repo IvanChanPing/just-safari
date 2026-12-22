@@ -7,7 +7,8 @@
 #     relative class names on the original dev.idroid.panel: AOSP tools/aapt2/link/ManifestFixer.cpp)
 #   - fwprep (lib/arm64-v8a/libfwprep.so), which now trims iOS's launchd jobs to what Safari uses
 #     (tools/fwprep/justsafari.go)
-# Every other file (ikernel, the GPU host and drivers, the guest daemons and bundles, notices) is
+#   - ikernel (lib/arm64-v8a/libikernel.so): the lazy shared cache, files fetched on first use
+# Every other file (the GPU host and drivers, the guest daemons and bundles, notices) is
 # the official APK's, unchanged: this fork changes none of their sources.
 #   OFFICIAL=iDroid-v0.11.0.apk VERSION_NAME=0.11.0.1 VERSION_CODE=n KS=.. KS_PASS=.. scripts/build-just-safari.sh
 set -eu
@@ -33,12 +34,14 @@ if "$BT/dexdump" "$O/dex/classes.dex" | grep -qE "Class descriptor.*Landroid/(ne
   echo "build-just-safari.sh: compile-only hidden-api stub leaked into classes.dex" >&2; exit 1
 fi
 scripts/build-fwprep.sh android
+scripts/build.sh  # ikernel, with the lazy cache (kernel/lazycache.cpp)
+"$(ls -d "$ANDROID_NDK"/toolchains/llvm/prebuilt/*/bin/llvm-strip | head -1)" -o "$O/ikernel" build/android/ikernel
 # The official APK with ours in place of the manifest, resources, code and fwprep.
-python3 - "$OFFICIAL" "$O/base.apk" "$O/dex" build/android/fwprep "$O/unsigned.apk" <<'PY'
+python3 - "$OFFICIAL" "$O/base.apk" "$O/dex" build/android/fwprep "$O/ikernel" "$O/unsigned.apk" <<'PY'
 import sys, zipfile, os
-official, base, dexdir, fwprep, out = sys.argv[1:]
+official, base, dexdir, fwprep, ikernel, out = sys.argv[1:]
 ours = lambda n: n in ("AndroidManifest.xml", "resources.arsc") or n.startswith("res/")
-replaced = lambda n: ours(n) or (n.startswith("classes") and n.endswith(".dex")) or n.startswith("META-INF/") or n == "lib/arm64-v8a/libfwprep.so"
+replaced = lambda n: ours(n) or (n.startswith("classes") and n.endswith(".dex")) or n.startswith("META-INF/") or n in ("lib/arm64-v8a/libfwprep.so", "lib/arm64-v8a/libikernel.so")
 with zipfile.ZipFile(official) as zo, zipfile.ZipFile(base) as zb, zipfile.ZipFile(out, "w") as zw:
     kept = 0
     for i in zo.infolist():
@@ -49,7 +52,8 @@ with zipfile.ZipFile(official) as zo, zipfile.ZipFile(base) as zb, zipfile.ZipFi
     for d in sorted(os.listdir(dexdir)):
         zw.write(os.path.join(dexdir, d), d, zipfile.ZIP_DEFLATED)
     zw.write(fwprep, "lib/arm64-v8a/libfwprep.so", zipfile.ZIP_DEFLATED)
-    print("official entries kept:", kept, "| from this source: manifest, resources,", ", ".join(sorted(os.listdir(dexdir))), "+ libfwprep.so")
+    zw.write(ikernel, "lib/arm64-v8a/libikernel.so", zipfile.ZIP_DEFLATED)
+    print("official entries kept:", kept, "| from this source: manifest, resources,", ", ".join(sorted(os.listdir(dexdir))), "+ libfwprep.so, libikernel.so")
 PY
 "$BT/zipalign" -f 4 "$O/unsigned.apk" "$O/aligned.apk"
 "$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" --out "$O/just-safari.apk" "$O/aligned.apk"

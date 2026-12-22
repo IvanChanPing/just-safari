@@ -70,7 +70,7 @@ jobs:
         if: matrix.lazy == 'install'
         run: |
           set -o pipefail
-          sudo apt-get update -q && sudo apt-get install -y -q f2fs-tools "linux-modules-extra-$(uname -r)" | tail -2
+          sudo apt-get update -q && sudo apt-get install -y -q f2fs-tools | tail -2   # the module is in linux-modules since Ubuntu dropped -extra (LP #2042831)
           sudo modprobe f2fs && truncate -s 24G "$GITHUB_WORKSPACE/f2fs.img"
           sudo mkfs.f2fs -q -O extra_attr,inode_checksum,sb_checksum "$GITHUB_WORKSPACE/f2fs.img"
           sudo mount -o loop "$GITHUB_WORKSPACE/f2fs.img" "$D" && sudo chmod 777 "$D" && mkdir -p "$D/firmware"
