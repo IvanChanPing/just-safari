@@ -1,6 +1,17 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUN 50944784242 (a3a1cec) = THE LEAN LIST WAS BROKEN FOR THE KEYBOARD, and an old crash is explained:
+  1) lean1 + lean3: tapping the address bar killed Safari: "The UIKit artwork manager should never be nil ... UIKit_Artwork.bundle
+     missing" (UIKitCore.framework/Artwork.bundle/Assets.car was emptied; TextInputUI KBLayouts_*.dat too). ipsw/on: menu and keyboard fine.
+     The list had been measured in boots that never opened the keyboard. 53 files / 15 MiB added (a2f50d3). RULE: a feature counts
+     only after a full boot has used it and its files are on the list. Not yet used: AutoFill, photo/file picker, print.
+  2) lean2: brk 0x19b23815c = _pas_crash_with_info_impl0 <- _scavenger_thread_main (allocator of the WebKit inside the real Safari
+     engine, Apple's iOS build): its thread_suspend failed. 5 such crashes in 4 runs (50817604109, 50854086408, 50900640113 x2, this),
+     each with one "ikernel: thread_suspend: thread N did not stop in a second": 5 of 5. Also in full boots. Hypothesis: the thread was
+     waiting in the SIGBUS handler for a cache piece (35 fills > 1 s in lean2, up to 7.8 s), where ikernel could not stop it.
+     Fix (kernel/signals.cpp SIGBUS): during the fill the thread stands with its fault registers as in a call (call_state/in_call), parks after.
+  TEST: every 100th piece 2.5 s late (-slow1/2). BEFORE = branch test/slow-red (a2f50d3, no kernel fix), AFTER = lazy-cache.
 - 2026-12-22 SAFARI CRASH -> REOPEN SAFARI (written, unit tests pass, NOT yet booted). Cause read in REA (evidence 0252-0281): CBAppManager
   processManager:didRemoveProcess: posts AppManagerPrimaryAppDidExit; CBAppDelegate's block 0x100014530 pops to its first screen
   (Diagnostics) and starts an app again only if didMoveToEndgame. Patch (cbExitOurs, justsafari.go): pop without animation, then

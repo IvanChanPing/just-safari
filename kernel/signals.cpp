@@ -1695,8 +1695,23 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
   }
   if (sig == SIGBUS) {
     // A lazy shared-cache piece touched before it was filled (lazycache.h): fill it, go again.
+    // Filling can take seconds (the piece comes over the network), and the thread must be
+    // suspendable meanwhile, as XNU's is in a page fault: it stands with the registers it
+    // faulted with, as in a system call (call_state), while the fill goes on to its end, so a
+    // piece another thread needs is never left half done; then it stops, if still suspended.
+    // Without this thread_suspend gave up after a second and Safari's allocator, which suspends
+    // threads to scavenge, crashed on purpose (lazy-boot runs 50817604109..50944784242).
     const int saved_errno = errno;
+    ThreadHost* th = vm::in_guest(pc) ? current_thread() : nullptr;
+    if (th && load(&th->call_state)) th = nullptr;  // in a call already
+    if (th) call_enter(th, uc);
     const bool filled = lazycache::on_fault(reinterpret_cast<uint64_t>(si->si_addr), pc);
+    if (th) {
+      // Not call_leave: guest signals wait for the next system call, this is a host signal's frame.
+      const int32_t was = __atomic_exchange_n(&th->call_state, 0, __ATOMIC_SEQ_CST);
+      if (was == 2 || load(&th->suspend_count) > 0) park(th, uc);
+      th->in_call = nullptr;
+    }
     errno = saved_errno;
     if (filled) return;
   }
