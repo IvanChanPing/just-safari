@@ -1,6 +1,14 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 APP SIDE WRITTEN (09ceded; compiles with javac, never run on Android): Filler.java starts `libfwprep.so cachefill` before each boot and when the
+  app finds an iOS already running, starts it again if it ends, uploads ikernel.log / filler.log / gpu-host.log 90 s, 5 min and 15 min after a start
+  (imelog just-safari-boot, -filler, -gpu) and writes var/idroid/home-ready once a MobileSafari process exists: the app's splash and touch block wait for
+  that file, which only SpringBoard's start used to cause. FirmwareInstall passes -phone -shell checkerboard -languages. hasFirmware asks for
+  System/Library/xpc/launchd.plist, so the old v0.11.0.33-37 root counts as none. build-just-safari.sh builds and packs our ikernel.
+  CI run 50972087191: the 4 install jobs stopped at `apt install linux-modules-extra-...` (Ubuntu dropped that package, LP #2042831); no result. Cancelled.
+  STILL TO DO for the app: storage check and texts (after the f2fs size is known), an APK built on this branch as an artifact, CI booting the
+  APK's own static libikernel.so. GPU drawing under CheckerBoard has never been run anywhere.
 - 2026-12-22 SLICE 4 STARTED: the phone install exists: `fwprep install -remote-ipsw URL -phone -shell checkerboard` (tools/fwprep/phoneinstall.go, filler.go).
   VERIFIED on the box (x86, stand-in for ikernel, real Apple server): 73 s, 3.76 GB fetched (611 MiB of it twice), root 2228 MiB, 6.2k folders, 18.4k
   placeholders; launchd jobs kept = CI's full boot less the 14 dropped names; every file the lean boots read is there. Go tests pass, kernel files
