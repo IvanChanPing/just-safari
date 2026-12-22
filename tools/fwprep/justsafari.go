@@ -190,7 +190,12 @@ func justSafariCheckerBoardOpensSafari(root string) error {
 	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, cbPrefs)), 0o755); err != nil {
 		return err
 	}
-	return writePlist(filepath.Join(root, cbPrefs), map[string]any{"remoteSetupCompleted": true})
+	// BKNoWatchdogs: FrontBoard, in CheckerBoard, gives an app 10 s to make its scene and 20 s to launch
+	// ("scene-create watchdog transgression"). While pieces of the cache are fetched Safari can need longer; CheckerBoard
+	// then dropped its scene and could not end it ("Client not entitled"): Safari ran without a window (lazy-boot run
+	// 50959768338, lean8). -[FBProcess _shouldWatchdogWithDeclineReason:] (0x1c594c974) reads this key of the current
+	// application's preferences and sets no watchdog when it is true.
+	return writePlist(filepath.Join(root, cbPrefs), map[string]any{"remoteSetupCompleted": true, "BKNoWatchdogs": true})
 }
 
 // appexExecutable is an extension's CFBundleExecutable: extensions are keyed by their bundle

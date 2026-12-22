@@ -1629,6 +1629,25 @@ bool try_heal_zero_x18_tsd_fault(ucontext_t* uc, uint64_t faddr, uint64_t tsd) {
   return false;
 }
 
+// A guest fault being served: until fault_go the thread stands, for thread_suspend, with the
+// registers it faulted with, as in a system call (call_state). Null if it is in a call already or
+// the fault is the kernel's own.
+ThreadHost* fault_stand(ucontext_t* uc, uint64_t pc) {
+  ThreadHost* th = vm::in_guest(pc) ? current_thread() : nullptr;
+  if (!th || load(&th->call_state)) return nullptr;
+  call_enter(th, uc);
+  return th;
+}
+
+// Stops here if suspended meanwhile. Not call_leave: guest signals wait for the next system call,
+// this is a host signal's frame.
+void fault_go(ThreadHost* th, ucontext_t* uc) {
+  if (!th) return;
+  const int32_t was = __atomic_exchange_n(&th->call_state, 0, __ATOMIC_SEQ_CST);
+  if (was == 2 || load(&th->suspend_count) > 0) park(th, uc);
+  th->in_call = nullptr;
+}
+
 extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
   auto* uc = static_cast<ucontext_t*>(ctx);
   uint64_t pc = uc->uc_mcontext.pc;
@@ -1713,16 +1732,9 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
     // Without this thread_suspend gave up after a second and Safari's allocator, which suspends
     // threads to scavenge, crashed on purpose (lazy-boot runs 50817604109..50944784242).
     const int saved_errno = errno;
-    ThreadHost* th = vm::in_guest(pc) ? current_thread() : nullptr;
-    if (th && load(&th->call_state)) th = nullptr;  // in a call already
-    if (th) call_enter(th, uc);
+    ThreadHost* th = fault_stand(uc, pc);
     const bool filled = lazycache::on_fault(reinterpret_cast<uint64_t>(si->si_addr), pc);
-    if (th) {
-      // Not call_leave: guest signals wait for the next system call, this is a host signal's frame.
-      const int32_t was = __atomic_exchange_n(&th->call_state, 0, __ATOMIC_SEQ_CST);
-      if (was == 2 || load(&th->suspend_count) > 0) park(th, uc);
-      th->in_call = nullptr;
-    }
+    fault_go(th, uc);
     errno = saved_errno;
     if (filled) return;
   }
@@ -1733,8 +1745,12 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
     // A write into memory that is being made shareable: it waited, and goes again.
     // Lazily realize a cross-task mach_vm_map / mach_vm_remap published into this task.
     // A write into a write-protected CoW snapshot range: restore writability and retry.
+    // Suspendable meanwhile, as above: in a run of such faults the suspender's signal finds the
+    // thread in this handler every time (run 50959768338: "did not stop", running).
+    ThreadHost* th = fault_stand(uc, pc);
     const bool handled = vm::write_held(faddr) || memobj::on_remote_fault(faddr) ||
                          memobj::handle_write_fault(sig, si->si_code, pc, faddr);
+    fault_go(th, uc);
     errno = saved_errno;
     if (handled) return;
   }

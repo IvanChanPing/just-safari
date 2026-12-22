@@ -5,6 +5,16 @@ package main
 // justSafariKeepText: the just-Safari keep list (justsafari.go), one process name per line. A Go file and
 // not an embedded .txt: with-apfs.sh builds from a copy of go.mod, go.sum, *.go and aea only.
 const justSafariKeepText = `
+# started only when asked for, by a page or Safari's menus: the share sheet's own process (without it "Launch failed" for
+# osservice<com.apple.sharinguiservice>, run 50959768338), password AutoFill, the photo picker, permission prompts,
+# Face ID / passcode, Apple Pay, audio output
+SharingUIService
+AutoFillSuggestions
+PhotosViewService
+AuthorizationPromptService
+LocalAuthenticationUIService
+PassbookUISceneService
+MediaRemoteUI
 # just-Safari keep list (iOS 27.2.1 24B156 on iDroid): run 50423605021 loaded apple.com with only these
 absd
 AccessibilityCo

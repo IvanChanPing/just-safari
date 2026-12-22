@@ -1,6 +1,19 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUN 50959768338 (6a54085, os_log in ikernel.log) = THREE CAUSES FOUND, fixes written, unit tests pass, NOT yet booted:
+  1) BLANK SAFARI: CheckerBoard's FrontBoard gives Safari 10 s for its first scene ("scene-create watchdog transgression ... 10.00
+     seconds"); then it drops the scene, and "Termination failed ... Client not entitled": Safari lives on without a window. 0 such lines in the 9
+     good boots, 2 in lean8 (screen after 401 s, when CheckerBoard had crashed and restarted; that crash followed process-launch, 20 s).
+     Fix: BKNoWatchdogs = true in com.apple.CheckerBoard's preferences, Apple's own switch (-[FBProcess _shouldWatchdogWithDeclineReason:]
+     0x1c594c974, read from the 24B156 cache). My reopen patch was not the cause.
+  2) SHARE: RunningBoard "Launch failed" for osservice<com.apple.sharinguiservice>: our launchd trim removed its on-demand job. Back:
+     SharingUIService, AutoFillSuggestions, PhotosViewService, AuthorizationPromptService, LocalAuthenticationUIService, PassbookUISceneService,
+     MediaRemoteUI. (CheckerBoard's whitelist was NOT the reason seen.) sharingd no longer aborts on the lean list (0 of 8).
+  3) ALLOCATOR CRASH left over (1 in lean8): the thread was "running", call_state 0. Hypothesis: a run of write faults, always caught in the
+     SIGSEGV handler. fault_stand/fault_go now cover SIGSEGV service as well as piece fills.
+  Lean 2480-2486 MiB in 6 of 8, 2640 where CheckerBoard restarted. OPEN: CheckerBoard's setDeferringRuleBehavior crash after a killed
+  Safari (lean3: reopened after 92 s). NEXT: read the run of this commit (lean7slow/lean8slow = bad network).
 - 2026-12-22 RUNS 50955126274 (6566a6a, WITH the suspend fix) and 50955094920 (test/slow-red-3, WITHOUT), 10 boots each:
   1) ALLOCATOR CRASH: without 11 in the two -slow boots + 2 in lean boots; with 0 in -slow, but ONE left in lean6 (one suspend given up):
      another path. ikernel now logs where such a thread is (call_state, /proc/self/task/T/syscall).

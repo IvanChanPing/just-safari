@@ -42,6 +42,7 @@ jobs:
           # boot hung before the first frame, run 50933041279, cause unknown). Safari needs one of identityservicesd,
           # nanoregistryd, nanoregistrylaunchd, followupd, manageddeviced (run 50931112034).
           # minus: lists of files taken off the phone list. -programs = main programs of apps and extensions that never ran and
+          # -lean7slow, -lean8slow: every 60th piece 2.5 s late (a bad network; before BKNoWatchdogs Safari then had no window).
           # that Safari does not use; -context = ContextKit's topic index; -lean = both (run 50942188945: 2503, 2649, 2402-2404 MiB, all passed).
           - {lazy: phone, shell: checkerboard, boot: ours, name: -lean1, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
           - {lazy: phone, shell: checkerboard, boot: ours, name: -lean2, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
@@ -49,8 +50,8 @@ jobs:
           - {lazy: phone, shell: checkerboard, boot: ours, name: -lean4, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
           - {lazy: phone, shell: checkerboard, boot: ours, name: -lean5, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
           - {lazy: phone, shell: checkerboard, boot: ours, name: -lean6, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
-          - {lazy: phone, shell: checkerboard, boot: ours, name: -lean7, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
-          - {lazy: phone, shell: checkerboard, boot: ours, name: -lean8, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
+          - {lazy: phone, shell: checkerboard, boot: ours, name: -lean7slow, slow: 60, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
+          - {lazy: phone, shell: checkerboard, boot: ours, name: -lean8slow, slow: 60, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
     env:
       JUSTSAFARI_DROP: ${{ matrix.drop }}
       # the system log of these programs, in ikernel.log as "[pid N stderr] ..." (kernel/log.h kStderr)
