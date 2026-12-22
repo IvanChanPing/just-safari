@@ -1,6 +1,13 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUN 50988319082 (e55708b, holed files) = 5 of 5 phone installs pass every screen (sheet viewed: lazy-boot-50988319082/sheet-50988319082.png).
+  0 guest faults, 0 CheckerBoard crashes, Safari back 2 s after the kill in all 5, 0 parts "NOT fetched", 0 EFAULT notes. f2fs less the empty 395 MiB:
+  2072 MiB = 2.17 GB installed, 2493-2501 MiB = 2.61-2.62 GB after a session (was 2.86). The same 487 parts in all 5: now in phone/holes.txt (490 with
+  icudt78l's 0,1,275), so they come during setup (~61 MB more installed, nothing more after a session).
+  NEXT: the app on Android, never run so far: lazy-boot.yml job `app` = x86_64 emulator (Android 15), tools/app-emulator-test.py taps through setup with
+  the real download, real filler (fwprep built for x86_64), scripts/stand-in-ikernel.sh in place of ikernel. Read app-emulator/checks.txt + screenshots.
+  It cannot show: iOS under the app, the GPU host, arm64 fwprep on Android (the -5apk boot covers the APK's ikernel, not its fwprep).
 - 2026-12-22 HOLED FILES WRITTEN, NOT BOOTED YET: AppleColorEmoji-160px.ttc, CoreGlyphs and CoreGlyphsPrivate Assets.car, icudt78l.dat (phone/holes.txt) are
   sparse files; user.idroid.have has a bit for each 128 KiB that is there. ikernel fetches a part before read/pread/readv/preadv/aio, keeps missing
   parts PROT_NONE where the file is mapped read-only (SIGSEGV -> lazycache::on_hole_fault), fetches all of it for writable maps and copies, forgets on

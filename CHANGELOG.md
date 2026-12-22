@@ -45,3 +45,8 @@
 - Phone install: neighbouring cache pieces merged; other apps' files stay empty; four large files (emoji font, symbols, ICU data) fetched in parts.
 - ikernel: thread_suspend waits 10 s; crash messages no longer fetch the whole cache.
 - App: filler process beside iOS, setup passes -phone and asks for 2.9 GB, splash ends when Safari runs, our ikernel in the APK (CI artifact only).
+
+## 2026-12-22 — the parts iOS reads come during setup; the app is tested on an Android emulator
+- tools/fwprep/phone/holes.txt: the 487 parts of the emoji font, the symbol files and ICU's data that 5 of 5 installs read (run 50988319082).
+- lazy-boot.yml job `app` + tools/app-emulator-test.py + scripts/stand-in-ikernel.sh: setup tapped through on an x86_64 emulator with the real
+  download, the filler, its restart, the log upload, a second start. iOS itself is a stand-in there.

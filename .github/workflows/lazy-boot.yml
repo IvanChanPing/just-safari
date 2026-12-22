@@ -12,7 +12,7 @@ on:
   # The lazy-cache work lives on its own branch (no release from main's build.yml until it boots here).
   push:
     branches: [lazy-cache]
-    paths: ['kernel/**', 'CMakeLists.txt', 'Dockerfile', 'tools/fwprep/**', 'app/**', 'scripts/build*.sh', '.github/workflows/lazy-boot.yml']
+    paths: ['kernel/**', 'CMakeLists.txt', 'Dockerfile', 'tools/fwprep/**', 'app/**', 'scripts/build*.sh', 'scripts/stand-in-ikernel.sh', 'tools/app-emulator-test.py', '.github/workflows/lazy-boot.yml']
   workflow_dispatch:
     inputs:
       boot_minutes:
@@ -57,6 +57,59 @@ jobs:
         with:
           name: just-safari-apk
           path: build/js/just-safari.apk
+      # For the job `app` only: the same APK with fwprep for the emulator's processor and a stand-in for ikernel (it cannot run iOS).
+      - name: The emulator test's APK
+        env:
+          KS_PASS: ${{ secrets.JUSTSAFARI_KS_PASS }}
+        run: |
+          set -eu
+          W="$RUNNER_TEMP/emu"; mkdir -p "$W/lib/arm64-v8a"
+          CC="$(ls -d "$ANDROID_NDK"/toolchains/llvm/prebuilt/*/bin/x86_64-linux-android29-clang | head -1)"
+          (cd tools/fwprep && CGO_ENABLED=1 GOOS=android GOARCH=amd64 CC="$CC" ./with-apfs.sh build -trimpath -ldflags="-s -w" -o "$W/lib/arm64-v8a/libfwprep.so" .)
+          cp scripts/stand-in-ikernel.sh "$W/lib/arm64-v8a/libikernel.so"
+          cp build/js/just-safari.apk "$W/in.apk"
+          (cd "$W" && zip -q in.apk lib/arm64-v8a/libfwprep.so lib/arm64-v8a/libikernel.so)
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$BT/zipalign" -f 4 "$W/in.apk" "$W/just-safari-emulator-test.apk"
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/just-safari.keystore" --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" "$W/just-safari-emulator-test.apk"
+          unzip -l "$W/just-safari-emulator-test.apk" | grep -E 'libfwprep|libikernel'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator-test-apk
+          path: ${{ runner.temp }}/emu/just-safari-emulator-test.apk
+  # The app itself on Android: setup tapped through with the real download, the filler, a start and a second start
+  # (tools/app-emulator-test.py). iOS and the GPU host are not tested here.
+  app:
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator-test-apk
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm && sudo udevadm settle --timeout=30
+          test -w /dev/kvm; df -h /; mkdir -p app-test
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          cores: 4
+          ram-size: 4096M
+          disk-size: 10G
+          disable-animations: true
+          emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim
+          script: python3 tools/app-emulator-test.py just-safari-emulator-test.apk app-test
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-emulator
+          path: app-test
   boot:
     needs: apk
     if: ${{ !cancelled() }}
