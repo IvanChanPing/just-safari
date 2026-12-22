@@ -50,3 +50,5 @@
 - tools/fwprep/phone/holes.txt: the 487 parts of the emoji font, the symbol files and ICU's data that 5 of 5 installs read (run 50988319082).
 - lazy-boot.yml job `app` + tools/app-emulator-test.py + scripts/stand-in-ikernel.sh: setup tapped through on an x86_64 emulator with the real
   download, the filler, its restart, the log upload, a second start. iOS itself is a stand-in there.
+- App: "Starting iOS for the first time" only the first time (Filler.STARTED); the setup page says about 3.6 GB is downloaded.
+- build.yml: ninja for our ikernel, which main's release builds from now on.

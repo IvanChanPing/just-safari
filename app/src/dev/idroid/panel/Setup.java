@@ -35,8 +35,8 @@ final class Setup {
      * download, the images it holds and the files unpacked from them, at the most at once.
      */
     /**
-     * Just Safari: `fwprep install -phone` (tools/fwprep/phoneinstall.go) takes 2.48 GB, and 2.86 GB after a first session,
-     * with what iOS writes and ikernel's shared memory files (measured on f2fs, lazy-boot run 50980458556).
+     * Just Safari: `fwprep install -phone` (tools/fwprep/phoneinstall.go) takes 2.24 GB, and 2.63 GB after a first session,
+     * with what iOS writes and ikernel's shared memory files (measured on f2fs, lazy-boot run 50996626008).
      */
     static final long JUST_SAFARI_STORAGE = 2_900_000_000L;
 
@@ -96,7 +96,9 @@ final class Setup {
      */
     static boolean firstBoot(Context c) {
         if (!Device.current(c).ios()) return false;  // no SpringBoard, and no such wait
-        return !new File(Kernel.home(c), "root/private/var/mobile/Library/SpringBoard/IconState.plist").exists();
+        // Just Safari has no SpringBoard to write it: Filler leaves a file of its own once Safari has run.
+        return !new File(Kernel.home(c), "root/private/var/mobile/Library/SpringBoard/IconState.plist").exists()
+                && !new File(Kernel.home(c), Filler.STARTED).exists();
     }
 
     // ---- the device ----

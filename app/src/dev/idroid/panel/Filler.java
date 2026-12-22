@@ -24,6 +24,8 @@ final class Filler {
     private static final String MARK = "root/System/Library/Caches/idroid/phone-install";
     private static final String SOCKET =
             "root/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/lazyfill.sock";
+    /** Safari has run in this root before (Setup.firstBoot); beside home-ready, which each boot removes. */
+    static final String STARTED = "root/private/var/idroid/safari-started";
     /** When iOS's and this process's logs are sent after a start: Safari's first screen, and a page or two later. */
     private static final long[] SEND_AFTER_MS = {90_000L, 300_000L, 900_000L};
 
@@ -99,6 +101,7 @@ final class Filler {
                 if (!safariRuns()) continue;
                 dir.mkdirs();
                 if (current(mine) && file.createNewFile()) Log.i(TAG, "Safari runs: ready");
+                new File(home, STARTED).createNewFile();
             }
         } catch (InterruptedException e) {
             // the app ends

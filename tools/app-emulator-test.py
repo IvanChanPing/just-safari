@@ -155,8 +155,10 @@ def start(before):
     new = sh("pgrep -f '[c]achefill'")
     check("a filler that ends is started again", new and new != old, f"{old} -> {new}")
     until("logs reach the server", "logcat -d -s iDroid:I | grep 'log sent to just-safari-filler: HTTP 200'", 120)
+    check("Safari's first start is remembered", sh(f"ls {FILES}/root/private/var/idroid/safari-started 2>/dev/null"))
     sh(f"am force-stop {PKG}")
     time.sleep(3)
+    sh(f"rm {FILES}/ikernel.log")  # or the first start's answers count for the second
     sh(f"am start -n {PKG}/dev.idroid.panel.MainActivity")
     time.sleep(10)
     until("second start goes straight to iOS", f"pgrep -f '[c]achefill' && grep 'MobileSafari now' {FILES}/ikernel.log", 240)

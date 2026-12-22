@@ -1,6 +1,13 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUN 50996626008 (f731d53): ALL GREEN. App on the emulator 20 of 20 checks: setup tapped through, real download + install in 567 s (3607 MiB
+  fetched), filler answers through the socket under Android's SELinux, is restarted after a kill, logs reached the server, no crash; app-sheet.png viewed.
+  Even the GPU page said YES there (gpu-host ran translated). The second-start check matched the first start's log (fixed), but the log was a new boot's.
+  Phone installs 5 of 5 without a guest fault, 2488-2503 MiB = 2.61-2.62 GB after a session (their screenshots not viewed for this run).
+  FIXED after it: "for the first time" at every start (no SpringBoard writes IconState), 3.6 GB in the setup text, ninja in build.yml.
+  The branch APK must NOT be handed out: versionCode 1306 is above main's next (1260+38), and it offers old 0.11.0.37 as an update. Hand over = a release by
+  build.yml on main (0.11.0.38), which the owner's installed app then offers by itself. Waiting for the owner's go for main.
 - 2026-12-22 RUN 50992949419 (8727ca6): 5 of 5 phone installs again without a guest fault, Safari back 2-3 s after the kill, 0 parts fetched after setup;
   2528-395 = 2133 MiB = 2.24 GB installed, 2492-2504 MiB = 2.61-2.63 GB after a session. (Screenshots of this run not viewed.)
   Job `app` FAILED AT THE TEST, not the app: the emulator's translated cpuinfo has no "atomics", so the device page rightly refuses. The test now binds a

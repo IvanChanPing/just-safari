@@ -85,7 +85,7 @@
     <string name="vendor_hint">On some phones (Xiaomi, Huawei, OPPO, vivo…) also allow Just Safari to auto-start and to run in the background in the system\'s app settings.</string>
 
     <string name="firmware_title">iOS firmware</string>
-    <string name="firmware_body">%5$s %1$s (%2$s) for %3$s, from Apple\'s servers: read in place (%4$s): only Safari\'s files are downloaded.</string>
+    <string name="firmware_body">%5$s %1$s (%2$s) for %3$s, from Apple\'s servers: read in place (%4$s): only Safari\'s files are downloaded, about 3.6 GB. Use Wi-Fi.</string>
     <string name="firmware_installed">The firmware is installed.</string>
     <string name="firmware_metered">This is a metered connection (mobile data?). The download is %1$s.</string>
     <string name="firmware_download">Download</string>

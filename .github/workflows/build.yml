@@ -60,6 +60,7 @@ jobs:
           yes | "$SDKMANAGER" "ndk;$NDK_VERSION" "platforms;android-37.0" >/dev/null
           echo "ANDROID_NDK=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
           test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          command -v ninja >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q ninja-build; }  # scripts/build.sh (ikernel)
       - uses: actions/setup-go@v7
         with:
           go-version-file: tools/fwprep/go.mod
