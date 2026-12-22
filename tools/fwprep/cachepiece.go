@@ -257,7 +257,7 @@ func preparePiece(r io.ReaderAt, meta *pieceMeta, lo, hi uint64, o Options) ([]b
 		if hi <= m.foff {
 			continue
 		}
-		if l := (hi-m.foff+pageSize-1)/pageSize; l < last {
+		if l := (hi - m.foff + pageSize - 1) / pageSize; l < last {
 			last = l
 		}
 		for page := first; page < last; page++ {
@@ -630,6 +630,9 @@ func cacheFill(args []string) error {
 	remote := fl.String("remote-ipsw", "", "the IPSW's URL")
 	work := fl.String("work", "", "directory for the archive key and the main cache's header")
 	sock := fl.String("socket", "", "unix socket to listen on (ikernel: <cache dir>/lazyfill.sock)")
+	// For tests: a bad network on purpose. A thread waiting for a slow piece must still be suspendable (signals.cpp SIGBUS).
+	slowEvery := fl.Int64("slow-every", 0, "test: answer every Nth request late (0: never)")
+	slowFor := fl.Duration("slow-for", 2500*time.Millisecond, "test: how late")
 	fl.Parse(args)
 	if *remote == "" || *work == "" || *sock == "" {
 		return fmt.Errorf("usage: fwprep cachefill -remote-ipsw URL -work DIR -socket PATH")
@@ -717,7 +720,7 @@ func cacheFill(args []string) error {
 	}
 	os.Chmod(*sock, 0o777)
 	fmt.Fprintf(os.Stderr, "cachefill: listening on %s\n", *sock)
-	var served, servedBytes atomic.Int64
+	var asked, served, servedBytes atomic.Int64
 	start := time.Now()
 	for {
 		c, err := ln.Accept()
@@ -733,7 +736,10 @@ func cacheFill(args []string) error {
 			var name string
 			var off, ln uint64
 			t0 := time.Now()
-			answer := func(err error) { fmt.Fprintf(c, "err %v\n", err); fmt.Fprintf(os.Stderr, "cachefill: %q: %v\n", strings.TrimSpace(line), err) }
+			answer := func(err error) {
+				fmt.Fprintf(c, "err %v\n", err)
+				fmt.Fprintf(os.Stderr, "cachefill: %q: %v\n", strings.TrimSpace(line), err)
+			}
 			if _, err := fmt.Sscanf(line, "fill %s %d %d\n", &name, &off, &ln); err != nil {
 				answer(fmt.Errorf("bad request: %w", err))
 				return
@@ -741,6 +747,9 @@ func cacheFill(args []string) error {
 			if !strings.HasPrefix(name, "dyld_shared_cache_arm64e") || strings.ContainsAny(name, "/\\") || ln == 0 || ln > 64<<20 {
 				answer(fmt.Errorf("bad request"))
 				return
+			}
+			if *slowEvery > 0 && asked.Add(1)%*slowEvery == 0 {
+				time.Sleep(*slowFor)
 			}
 			pf, err := get(name)
 			if err != nil {

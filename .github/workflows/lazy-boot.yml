@@ -36,6 +36,10 @@ jobs:
         # Apple's IPSW by range (tools/fwprep/cachepiece.go, kernel/lazycache.cpp fetch_from_filler)
         include:
           - {lazy: ipsw, shell: checkerboard, boot: ours}
+          # -slow: every 100th piece comes 2.5 s late. ikernel's thread_suspend gives up after 1 s; Safari's allocator then
+          # crashes on purpose (_pas_crash_with_info, 5 of 5 such crashes had a "did not stop in a second" line).
+          - {lazy: ipsw, shell: checkerboard, boot: ours, name: -slow1, slow: 100}
+          - {lazy: ipsw, shell: checkerboard, boot: ours, name: -slow2, slow: 100}
           # lazy=phone: ipsw plus the phone install list (docs/phone-keep-files.txt): every other file emptied (sparse,
           # same name and size) by tools/trim-root.py before boot. Pass = Safari loads apple.com; reports real disk use.
           # All of these: 128 KiB pieces and 14 daemons fewer (-slim, 3 of 3 passed at 2750 MiB in run 50940004996; one earlier
@@ -140,7 +144,7 @@ jobs:
           if [ "${{ matrix.lazy }}" = ipsw ] || [ "${{ matrix.lazy }}" = phone ]; then
             # the filler, in its own container on the same /data, listening beside the cache files (lazycache.cpp)
             docker run -d --name filler -v "$D:/data" --entrypoint fwprep "$IMG" cachefill -remote-ipsw "$IPSW_URL" \
-              -work /data/fillwork -socket "/data/root/$CACHE/lazyfill.sock"
+              -work /data/fillwork -socket "/data/root/$CACHE/lazyfill.sock" -slow-every ${{ matrix.slow || 0 }}
             fs=$(date +%s); until sudo test -S "$D/root/$CACHE/lazyfill.sock"; do
               [ $(( $(date +%s) - fs )) -ge 300 ] && { echo "filler never listened" | tee -a out/timeline.txt; docker logs filler 2>&1 | tail -20; break; }; sleep 2; done
             echo "filler listening after $(( $(date +%s) - fs )) s" | tee -a out/timeline.txt
@@ -186,10 +190,14 @@ jobs:
             tap 0.888 0.164 "Start Page close"
             settle closex 30; snap closex
             # Safari's own controls, to compare a lean boot with a full one (coordinates from closex.png of run 50942188945):
-            # page menu, a tap beside it to close it, address bar (keyboard)
+            # page menu and Share in it, a tap beside the sheet, address bar (keyboard), a letter, Go, tab view
             tap 0.293 0.930 "page menu"; settle ui-menu 40; snap ui-menu
-            tap 0.500 0.080 "beside the menu"; settle ui-menu-closed 20
+            tap 0.430 0.388 "Share"; settle ui-share 60; snap ui-share
+            tap 0.500 0.060 "beside the share sheet"; settle ui-share-closed 20
             tap 0.500 0.930 "address bar"; settle ui-address 40; snap ui-address
+            tap 0.094 0.767 "key a"; settle ui-typed 30
+            tap 0.890 0.894 "Go"; settle ui-go 60; snap ui-go
+            tap 0.850 0.937 "tabs"; settle ui-tabs 40; snap ui-tabs
             # Safari dies (as in a crash): CheckerBoard must open it again (cbExitOurs, justsafari.go), not its Diagnostics screen
             spid() { docker exec idroid sh -c 'for p in /proc/[0-9]*; do [ "$(cat $p/comm 2>/dev/null)" = MobileSafari ] && echo ${p#/proc/}; done' 2>/dev/null | head -1; }
             old=$(spid); docker exec idroid kill -KILL "$old"; ks=$(date +%s); new=""
@@ -220,6 +228,8 @@ jobs:
             echo "EFAULT notes: $(grep -c 'lazycache: a host system call failed with EFAULT' out/ikernel.log 2>/dev/null)"
             grep -m 20 -E 'lazycache: (cannot|no source|copying|SIGBUS|more than)' out/ikernel.log 2>/dev/null
             grep -m 5 -E 'host fault|fatal' out/ikernel.log 2>/dev/null
+            echo "suspends given up: $(grep -ac 'did not stop in a second' out/ikernel.log); Safari allocator crashes: $(grep -acF 'pc 0x19b23815c' out/ikernel.log)"
+            grep -a 'guest breakpoint' out/ikernel.log | cut -c1-200 | head -10
           } | tee out/summary.txt
           if [ "${{ matrix.lazy }}" = ipsw ] || [ "${{ matrix.lazy }}" = phone ]; then
             { echo "filler: $(grep -cE "[+](262144|131072) in" out/filler.log 2>/dev/null) pieces served"; grep -E 'cachefill: [0-9]+ pieces' out/filler.log | tail -1
