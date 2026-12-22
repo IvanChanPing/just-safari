@@ -1,6 +1,13 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUN 50983921539 (da33547): 5 of 5 phone installs pass every screen the test visits (screenshots viewed), one of them (-5apk) with the static Android
+  ikernel out of this branch's APK. 0 guest faults, 0 failed suspends, no sweep. 2363 MiB = 2.48 GB installed, 2712-2729 MiB = 2.84-2.86 GB after a session.
+  CheckerBoard's known crash after I kill Safari came once (-5apk): Safari back after 54 s (114 s before log_crash_messages skipped empty pieces), nothing
+  extra fetched. It is still open: 2 of the last 9 phone boots.
+  APK built by CI: 32.8 MB, package com.ivanchanping.justsafari, versionCode 1303, signed with the fixed key (DC:9C:84:50...). An artifact, not released.
+  NOT TESTED ANYWHERE: the app itself on Android (Filler.java, setup screens, the Android fwprep) and GPU drawing.
+  NEXT: AppleColorEmoji-160px.ttc (133 MB) and SFSymbols CoreGlyphs Assets.car (105 MB) in pieces, so there is room to spare under 3 GB.
 - 2026-12-22 RUN 50980458556 (76eb70e) = BEST PHONE INSTALL: 4 of 4: Safari up in 38-49 s, apple.com, menu, share sheet, keyboard, test page, file menu, password,
   print all seen in the screenshots. 0 guest faults, 0 failed suspends. f2fs: 2363 MiB = 2.48 GB installed, 2722-2728 MiB = 2.86 GB after a session (3 boots).
   Boot 1: after I killed Safari, CheckerBoard died too (setDeferringRuleBehavior while the scene is active, known) and Safari was back only after 114 s,
