@@ -1,6 +1,12 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUN 51004204251 (1c7bad9; app code = 1dce02e) = RELEASE CANDIDATE PASSES: phone installs 5 of 5 + control, no guest fault, Safari back in 2-3 s,
+  2491-2509 MiB = 2.61-2.63 GB after a session; app on the emulator 22 of 22 (setup 526 s, 3611 MiB fetched). Its "second start" check only saw the filler
+  (pgrep's own output satisfied it; test corrected after the run); the second start itself is seen in that run's ikernel.log (new, stand-in started).
+  NEXT: the owner was asked whether to publish 0.11.0.38 (merge lazy-cache into main, build.yml releases). Do NOT push main without the yes.
+  After the yes: main is an ancestor of lazy-cache -> fast-forward push, watch build.yml, check the release's versionCode (> 1297), signer DC:9C:84:50, copy the
+  APK to the repo top level (rule), then read the phone's uploads: imelog.log paths just-safari-setup / -boot / -filler / -gpu.
 - 2026-12-22 RUN 51000435003 (1dce02e, the release candidate): 5 of 5 phone installs + control without a guest fault, 2491-2501 MiB after a session. Job `app`
   did NOT get past the device page: the emulator's own system_server was not responding (load 20.8, 55 % of the CPU, our app 10 %) and its dialog lay over the
   app. Test now waits for the load to drop, hides system error dialogs and checks the log for an ANR of our app. App code unchanged since 1dce02e.

@@ -161,7 +161,7 @@ def start(before):
     sh(f"rm {FILES}/ikernel.log")  # or the first start's answers count for the second
     sh(f"am start -n {PKG}/dev.idroid.panel.MainActivity")
     time.sleep(10)
-    until("second start goes straight to iOS", f"pgrep -f '[c]achefill' && grep 'MobileSafari now' {FILES}/ikernel.log", 240)
+    until("second start goes straight to iOS", f"pgrep -f '[c]achefill' >/dev/null && grep 'MobileSafari now' {FILES}/ikernel.log", 240)
     shot("second-start")
 
 
