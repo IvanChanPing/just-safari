@@ -1,6 +1,16 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUNS 50951398246 (a197a94, WITH the suspend fix) and 50951366754 (test/slow-red-2, WITHOUT):
+  1) ALLOCATOR CRASH: without 3 crashes / 3 suspends given up, in both -slow boots; with the fix 0 / 0 in all 7 boots. Two host faults
+     (pc 0x8000010, 0x42a62c) only without it.
+  2) SAFARI REOPENS after kill -KILL: a new MobileSafari in 14 of 14 boots, usually within 3 s, with its tabs. In 2 of 14 CheckerBoard itself
+     crashed first (0x18510aff0 -[_UISceneEventDeferringHostComponent setDeferringRuleBehavior:], "changing deferringRuleBehavior while the
+     scene is active is not permitted": launchPrimaryApp ran while the old scene was still active); launchd restarted it, 63 s once. OPEN.
+  3) BLANK HANG, OPEN, blocks a phone build: Safari alive, clock running, its window never drawn, for minutes: with the fix lean1 + lean3
+     (slow2 until ~2:24), without it slow1 (and slow1 of 50947823437). Was there before the fix (maybe also the -slim hang of 50933041279);
+     whether the fix makes it more frequent is NOT known (2 of 6 lean with, 0 of 6 without).
+  Lean list otherwise good: 2445 MiB. NEXT: both arms again, 6 lean boots each, SIGPWR stacks when Safari is blank (out/stacks.txt, ikernel.log).
 - 2026-12-22 SHARE (written, not booted): our keep list had no sharingd, which serves com.apple.sharing.sharesheet (iDroid #471, PRs 579 + 654:
   on demand; fixed Share on a Galaxy S24 Ultra). Back on the keep list + usr/libexec/sharingd on the phone list. Unknown: whether
   CheckerBoard shows the sheet (SharingUIService is a process of its own). Push after runs 50951398246 (lazy-cache a197a94) and

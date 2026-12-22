@@ -50,6 +50,9 @@ jobs:
           - {lazy: phone, shell: checkerboard, boot: ours, name: -lean1, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
           - {lazy: phone, shell: checkerboard, boot: ours, name: -lean2, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
           - {lazy: phone, shell: checkerboard, boot: ours, name: -lean3, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
+          - {lazy: phone, shell: checkerboard, boot: ours, name: -lean4, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
+          - {lazy: phone, shell: checkerboard, boot: ours, name: -lean5, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
+          - {lazy: phone, shell: checkerboard, boot: ours, name: -lean6, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
     env:
       JUSTSAFARI_DROP: ${{ matrix.drop }}
       D: ${{ github.workspace }}/work
@@ -139,6 +142,13 @@ jobs:
             # panel.py says which frame it is and whether the panel is on: a dark panel keeps showing its last frame
             echo "$n: $(( $(date +%s) - s )) s (changed=$changed) $(timeout 20 $P shot "$RUNNER_TEMP/s2.png" 2>&1 | sed 's/.*: frame/frame/' | tail -1)" | tee -a out/timeline.txt
           }
+          # blank: only the status bar is drawn (a 64 KB PNG; the emptiest Start Page seen is 300 KB)
+          blank() { rm -f "$RUNNER_TEMP/b.png"; timeout 20 $P shot "$RUNNER_TEMP/b.png" >/dev/null 2>&1; [ "$(stat -c %s "$RUNNER_TEMP/b.png" 2>/dev/null || echo 0)" -lt 110000 ]; }
+          # stacks WHY: every thread of these processes logs where it is, and goes on (SIGPWR = 30, kDumpSignal, kernel/signals.h)
+          stacks() {
+            echo "stacks ($1) at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+            docker exec idroid sh -c 'for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in MobileSafari|com.apple.WebKi|CheckerBoard|backboardd|runningboardd|InputUI) echo "$(cat $p/comm) ${p#/proc/}"; kill -30 ${p#/proc/}; sleep 1;; esac; done' >> out/stacks.txt 2>&1 || true
+          }
           # tap X Y WHAT: the tap's own result, not just that it was tried
           tap() { local rc=0; timeout 40 $P tap "$1" "$2" > out/tap.log 2>&1 || rc=$?; echo "tapped $3 at $(( $(date +%s) - t0 )) s (exit $rc) $(tail -1 out/tap.log)" | tee -a out/timeline.txt; }
           BOOTIMG=$IMG; if [ "${{ matrix.boot }}" = upstream ]; then BOOTIMG=ghcr.io/tiann/idroid:latest; docker pull -q --platform linux/arm64 $BOOTIMG; fi
@@ -186,13 +196,13 @@ jobs:
             echo "done waiting for MobileSafari at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
             settle safari 180; snap safari
             # Safari's process is there long before its first screen when pieces come slowly; a blank screen is a 64 KB PNG, the emptiest Start Page seen 200+ KB
-            bs=$(date +%s); while timeout 20 $P shot "$RUNNER_TEMP/b.png" >/dev/null 2>&1; [ "$(stat -c %s "$RUNNER_TEMP/b.png" 2>/dev/null || echo 0)" -lt 110000 ]; do
-              if [ $(( $(date +%s) - bs )) -ge 600 ]; then
-                echo "Safari still blank after 600 s" | tee -a out/timeline.txt
-                docker exec idroid sh -c 'for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in MobileSafari|com.apple.WebKi|CheckerBoard) echo "$(cat $p/comm) ${p#/proc/}"; kill -SEGV ${p#/proc/};; esac; done' 2>&1 | tee out/hung.txt; sleep 3; break
-              fi
+            bs=$(date +%s); drawn=0; dumped=0
+            while [ $drawn -lt 3 ] && [ $(( $(date +%s) - bs )) -lt 300 ]; do
+              if blank; then drawn=0; else drawn=$((drawn + 1)); fi
+              [ $dumped = 0 ] && [ $drawn = 0 ] && [ $(( $(date +%s) - bs )) -ge 90 ] && { dumped=1; stacks "90 s blank"; }
               sleep 3; done
-            echo "Safari drew something $(( $(date +%s) - bs )) s later, at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
+            if [ $drawn = 3 ]; then echo "Safari's screen is up at $(( $(date +%s) - t0 )) s"; else echo "Safari STILL BLANK after 300 s"; fi | tee -a out/timeline.txt
+            [ $drawn = 3 ] || stacks "300 s blank"
             settle safari-icons 30   # the Start Page's favicons load after it appears; a tap before that was lost (run 50877908573)
             tap 0.133 0.604 "Apple favorite"
             settle apple 120; snap apple; settle apple-later 90; snap apple-later
