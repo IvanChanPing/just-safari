@@ -24148,3 +24148,22 @@ System/Library/PrivateFrameworks/ContactsUICore.framework/Assets.car
 System/Library/PrivateFrameworks/CoreMaterial.framework/platformContentLight.materialrecipe
 System/Library/PrivateFrameworks/CoreMaterial.framework/platformFillLight.visualstyleset
 System/Library/PrivateFrameworks/Sharing.framework/PlugIns/AirDrop.appex/Assets.car
+# read by the full boot of run 50966372516 with the file menu, a password field and the print preview open
+System/Library/LinguisticData/Info.plist
+System/Library/LinguisticData/RequiredAssets_en.bundle/AssetData/Delta-en_US.dat
+System/Library/LinguisticData/RequiredAssets_en.bundle/AssetData/Delta-en_US.idx
+System/Library/LinguisticData/RequiredAssets_en.bundle/AssetData/Unigrams-en.dat
+System/Library/LinguisticData/RequiredAssets_en.bundle/AssetData/Unigrams-en.idx
+System/Library/LinguisticData/RequiredAssets_en.bundle/Info.plist
+System/Library/PrivateFrameworks/Calculate.framework/ConverterUnits.plist
+System/Library/PrivateFrameworks/Calculate.framework/LocalizableErrors.loctable
+System/Library/PrivateFrameworks/CoreMaterial.framework/platformContentUltraThinLight.materialrecipe
+System/Library/PrivateFrameworks/Lexicon.framework/collator.dat
+System/Library/PrivateFrameworks/PrintKit.framework/PaperNames.loctable
+System/Library/PrivateFrameworks/PrintKit.framework/XPCServices/com.apple.PrintKit.PrinterTool.xpc/Info.plist
+System/Library/PrivateFrameworks/PrintKit.framework/XPCServices/com.apple.PrintKit.PrinterTool.xpc/com.apple.PrintKit.PrinterTool
+System/Library/PrivateFrameworks/PrintKitUI.framework/Assets.car
+System/Library/PrivateFrameworks/PrintKitUI.framework/Localizable.loctable
+System/Library/PrivateFrameworks/ProofReader.framework/en.lproj/Dictionary.dat
+System/Library/PrivateFrameworks/ProofReader.framework/en.lproj/bindict.dat
+System/Library/PrivateFrameworks/ProofReader.framework/gbindict.dat

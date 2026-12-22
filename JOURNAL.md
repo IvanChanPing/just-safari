@@ -1,6 +1,11 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUN 50966372516 (988aa28): 10 of 10 boots (8 lean, 2 with a slow network): Safari up, 0 crashes of any program, reopened in 2 s. Viewed
+  (ipsw, on, lean1, lean2, lean8slow): share sheet (not in lean1's shot), number keys, http://127.0.0.1 test page, file input menu
+  (Photo Library / Take Photo / Choose File), password field + keyboard, print options with preview. Lean 2496-2501 MiB = 2.62 GB in 8 of 8.
+  With 50963743647 that is 20 boots in a row without a crash of Safari or CheckerBoard. NOT tested: picking a photo, filling a saved password, camera.
+  Cosmetic: noise or black in the status bar on some pages, clock missing (full boots too). NEXT: SLICE 4, the phone install.
 - 2026-12-22 RUN 50963743647 (f074592) = BEST SO FAR: Safari's screen in 10 of 10 boots (8 lean, 2 of them with every 60th piece 2.5 s late), 0
   allocator crashes, 0 suspends given up, 0 host faults, 0 CheckerBoard crashes, reopened within 2 s after kill in 10 of 10.
   1) BKNoWatchdogs WORKS: 5 lean boots went over scene-create (10 to 19 s); log: 'Not terminating "app<com.apple.mobilesafari...' for violated
