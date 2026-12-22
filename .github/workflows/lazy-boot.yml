@@ -190,6 +190,12 @@ jobs:
             tap 0.293 0.930 "page menu"; settle ui-menu 40; snap ui-menu
             tap 0.500 0.080 "beside the menu"; settle ui-menu-closed 20
             tap 0.500 0.930 "address bar"; settle ui-address 40; snap ui-address
+            # Safari dies (as in a crash): CheckerBoard must open it again (cbExitOurs, justsafari.go), not its Diagnostics screen
+            spid() { docker exec idroid sh -c 'for p in /proc/[0-9]*; do [ "$(cat $p/comm 2>/dev/null)" = MobileSafari ] && echo ${p#/proc/}; done' 2>/dev/null | head -1; }
+            old=$(spid); docker exec idroid kill -KILL "$old"; ks=$(date +%s); new=""
+            until [ -n "$new" ] && [ "$new" != "$old" ]; do [ $(( $(date +%s) - ks )) -ge 120 ] && break; sleep 2; new=$(spid); done
+            echo "killed MobileSafari $old; new MobileSafari: ${new:-NONE} after $(( $(date +%s) - ks )) s" | tee -a out/timeline.txt
+            settle relaunch 90; snap relaunch
           elif [ $sb = 1 ]; then
             settle home 180; snap home
             tap 0.385 0.935 "Safari"

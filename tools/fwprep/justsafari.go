@@ -112,6 +112,17 @@ const (
 	cbDimDisplay  = 0x25164    // -[CBIdleSleepManager dimDisplay]
 	cbPacibsp     = 0xd503237f // its first instruction
 	cbRet         = 0xd65f03c0
+	// The block CBAppDelegate runs when the primary app's process is gone (0x100014530). Apple's: pop to the first screen
+	// (Diagnostics), start an app again only if didMoveToEndgame. Ours: pop without animation (a push during a pop's
+	// animation is a UIKit crash), then -[CBAppDelegate launchPrimaryApp], which is how Safari was started at boot.
+	cbExitPop    = 0x14580 // mov w2, #1 (animated) before popToRootViewControllerAnimated:
+	cbExitLaunch = 0x1459c // bl localServiceClient (x0 = the app delegate); the next instruction is cbExitLaunch+4
+)
+
+// mov w2; bl objc_stub::localServiceClient / launchPrimaryApp (0x100074940); bl retain / b to the block's epilogue (0x1000145d0)
+var (
+	cbExitApple = [3]uint32{0x52800022, 0x94018169, 0x940166c7}
+	cbExitOurs  = [3]uint32{0x52800002, 0x940180e9, 0x1400000c}
 )
 
 // justSafariCheckerBoardOpensSafari: every byte it relies on is checked first, so another
@@ -148,6 +159,15 @@ func justSafariCheckerBoardOpensSafari(root string) error {
 		writes = append(writes, write{cbDimDisplay, le.AppendUint32(nil, cbRet)})
 	default:
 		return fmt.Errorf("%s: unexpected bytes at dimDisplay, not patching", cbBinary)
+	}
+	exit := [3]uint32{le.Uint32(b[cbExitPop:]), le.Uint32(b[cbExitLaunch:]), le.Uint32(b[cbExitLaunch+4:])}
+	switch exit {
+	case cbExitOurs: // already done
+	case cbExitApple:
+		writes = append(writes, write{cbExitPop, le.AppendUint32(nil, cbExitOurs[0])},
+			write{cbExitLaunch, le.AppendUint32(le.AppendUint32(nil, cbExitOurs[1]), cbExitOurs[2])})
+	default:
+		return fmt.Errorf("%s: unexpected bytes in the primary app's exit block, not patching", cbBinary)
 	}
 	if len(writes) > 0 {
 		// Written in place: a rewritten file (writeFileAtomic, mode 0644) lost the execute bit and

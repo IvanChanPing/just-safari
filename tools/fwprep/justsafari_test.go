@@ -82,6 +82,9 @@ func TestCheckerBoardOpensSafariAndStaysOn(t *testing.T) {
 	le.PutUint64(b[cbCFString+24:], 21)
 	le.PutUint32(b[20:], 0x2d28)
 	le.PutUint32(b[cbDimDisplay:], cbPacibsp)
+	le.PutUint32(b[cbExitPop:], cbExitApple[0])
+	le.PutUint32(b[cbExitLaunch:], cbExitApple[1])
+	le.PutUint32(b[cbExitLaunch+4:], cbExitApple[2])
 	if p := os.Getenv("JS_CB_BINARY"); p != "" {
 		var err error
 		if b, err = os.ReadFile(p); err != nil {
@@ -117,7 +120,8 @@ func TestCheckerBoardOpensSafariAndStaysOn(t *testing.T) {
 	}
 	t.Logf("%d bytes differ", diff)
 	if string(got[cbNewString:cbNewString+len(cbSafariIdent)]) != cbSafariIdent || le.Uint64(got[cbCFString+24:]) != 22 ||
-		le.Uint32(got[cbDimDisplay:]) != cbRet || st.Mode().Perm() != 0o755 {
+		le.Uint32(got[cbDimDisplay:]) != cbRet || le.Uint32(got[cbExitPop:]) != cbExitOurs[0] ||
+		le.Uint32(got[cbExitLaunch:]) != cbExitOurs[1] || le.Uint32(got[cbExitLaunch+4:]) != cbExitOurs[2] || st.Mode().Perm() != 0o755 {
 		t.Fatalf("not patched as expected (mode %v)", st.Mode())
 	}
 }
