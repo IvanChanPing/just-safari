@@ -1,6 +1,9 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUN 51000435003 (1dce02e, the release candidate): 5 of 5 phone installs + control without a guest fault, 2491-2501 MiB after a session. Job `app`
+  did NOT get past the device page: the emulator's own system_server was not responding (load 20.8, 55 % of the CPU, our app 10 %) and its dialog lay over the
+  app. Test now waits for the load to drop, hides system error dialogs and checks the log for an ANR of our app. App code unchanged since 1dce02e.
 - 2026-12-22 RUN 50996626008 (f731d53): ALL GREEN. App on the emulator 20 of 20 checks: setup tapped through, real download + install in 567 s (3607 MiB
   fetched), filler answers through the socket under Android's SELinux, is restarted after a kill, logs reached the server, no crash; app-sheet.png viewed.
   Even the GPU page said YES there (gpu-host ran translated). The second-start check matched the first start's log (fixed), but the log was a new boot's.

@@ -180,6 +180,13 @@ def main():
     say("cpuinfo: " + sh(f"ls -lZ {cpu} /system/lib64/arm64/cpuinfo 2>&1; grep -m1 Features {cpu}"))
     sh(f"sed 's/^Features.*/& atomics/' {cpu} > {own}; chmod 644 {own}; chcon u:object_r:system_file:s0 {own}; mount --bind {own} {cpu}")
     check("the emulator's cpuinfo has atomics", "atomics" in sh(f"grep -m1 Features {cpu}"))
+    # Just booted, Android is busy for minutes (run 51000435003: load 20.8, "Process system isn't responding" over the app).
+    # Its error dialogs are hidden as well; a freeze of this app is looked for in the log instead (below).
+    sh("settings put global hide_error_dialogs 1")
+    t0 = time.time()
+    while float(sh("cat /proc/loadavg").split()[0]) > 3 and time.time() - t0 < 300:
+        time.sleep(5)
+    say(f"settled after {time.time() - t0:.0f} s, load {sh('cat /proc/loadavg')}")
     before = int(sh("df -k /data | tail -n 1").split()[2])
     sh(f"am start -n {PKG}/dev.idroid.panel.MainActivity")
     time.sleep(8)
@@ -191,6 +198,8 @@ def main():
         check("the test itself", False, repr(e))
     crashes = sh(f"logcat -d -b crash | grep -A25 '{PKG}'")
     check("no crash of the app", not crashes, crashes[:1500])
+    frozen = sh(f"logcat -d | grep 'ANR in {PKG}'")
+    check("no freeze of the app", not frozen, frozen[:500])
     for name in ("fwprep.log", "filler.log", "ikernel.log", "gpu-probe.log", "gpu-host.log"):
         with open(f"{OUT}/{name}", "w") as f:
             f.write(sh(f"cat {FILES}/{name} 2>/dev/null"))
