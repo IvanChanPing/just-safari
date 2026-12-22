@@ -37,3 +37,8 @@
   System/Library/Caches/com.apple.dyld: No such file or directory" (kernel/loader.cpp map_shared_cache). That path is a
   34-byte link in the System volume; the remote install did not fetch it and install's last step deleted links.
 - Fix: remoteSystemKeep and the last-step keep list include System/Cryptexes/OS; CI checks the link reaches the cache.
+
+## 2026-12-22 — phone install (branch lazy-cache, not in an APK yet)
+- fwprep `install -remote-ipsw URL -phone`: the system Safari needs in about 2.5 GB, read in place from Apple's IPSW; the rest are placeholders ikernel
+  fetches from `fwprep cachefill` when iOS opens or runs them. 14 daemons Safari does without are no longer started.
+- lazy-boot.yml: lazy=install boots that install from an f2fs disk.

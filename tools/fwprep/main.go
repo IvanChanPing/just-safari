@@ -54,6 +54,8 @@ func main() {
 		err = cachePieceCheck(os.Args[2:])
 	case "cachefill": // Just Safari lazy cache, slice 3 (cachepiece.go)
 		err = cacheFill(os.Args[2:])
+	case "tree": // Just Safari: Apple's file tree, for the phone install lists (tree.go)
+		err = treeCmd(os.Args[2:])
 	case "camera":
 		err = cameraCmd(os.Args[2:])
 	case "registry":

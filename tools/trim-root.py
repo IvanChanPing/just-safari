@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-# trim-root.py [--measure] ROOT KEEPLIST - make an installed root look like a phone install of KEEPLIST (docs/phone-keep-files.txt).
+# trim-root.py [--measure] ROOT KEEPLIST - make an installed root look like a phone install of KEEPLIST (tools/fwprep/phone/keep.txt).
 # SCRIPTLOOKUP_OK: os.walk / os.truncate on a root, same file-list format as lazy-boot's read-files.txt
 #
 # Every regular file NOT on the list keeps its name and size but loses its bytes (truncated to 0 and back to its size:

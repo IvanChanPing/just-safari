@@ -18,18 +18,13 @@ package main
 // `fwprep cachepiece-check` proves the two agree, byte for byte, on whole files.
 
 import (
-	"bufio"
 	"bytes"
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
-	"sync/atomic"
-	"time"
 )
 
 type pieceSection struct{ from, to uint64 } // file offsets of an instruction section
@@ -617,170 +612,6 @@ func cachePieceCheck(args []string) error {
 	}
 	fmt.Println("cachepiece-check: every piece equals the whole-file preparation")
 	return nil
-}
-
-// cacheFill: `fwprep cachefill -remote-ipsw URL -work DIR -socket PATH` (slice 3 of
-// docs/lazy-cache-plan.md). Serves ikernel's lazycache (kernel/lazycache.cpp fetch_from_filler):
-// each request "fill <name> <off> <len>\n" is answered "ok <len>\n" and bytes [off, off+len) of the
-// prepared cache file <name>, made by preparePiece from the raw file read by range out of Apple's
-// IPSW (no copy of the cache is kept), or "err <why>\n". Options are HostOptions(), as install's.
-// Every request and the running totals go to stderr.
-func cacheFill(args []string) error {
-	fl := flag.NewFlagSet("cachefill", flag.ExitOnError)
-	remote := fl.String("remote-ipsw", "", "the IPSW's URL")
-	work := fl.String("work", "", "directory for the archive key and the main cache's header")
-	sock := fl.String("socket", "", "unix socket to listen on (ikernel: <cache dir>/lazyfill.sock)")
-	// For tests: a bad network on purpose. A thread waiting for a slow piece must still be suspendable (signals.cpp SIGBUS).
-	slowEvery := fl.Int64("slow-every", 0, "test: answer every Nth request late (0: never)")
-	slowFor := fl.Duration("slow-for", 2500*time.Millisecond, "test: how late")
-	fl.Parse(args)
-	if *remote == "" || *work == "" || *sock == "" {
-		return fmt.Errorf("usage: fwprep cachefill -remote-ipsw URL -work DIR -socket PATH")
-	}
-	fw := firmwares[phoneDevice]
-	if err := os.MkdirAll(filepath.Join(*work, "patchdir"), 0o755); err != nil {
-		return err
-	}
-	src, err := openRemoteIPSW(*remote, fw.ipswSize)
-	if err != nil {
-		return err
-	}
-	archive, err := parseLocalIPSW(src, fw.ipswSize, fw.members())
-	if err != nil {
-		return err
-	}
-	sec, n, err := archive.section(fw.cryptexImage)
-	if err != nil {
-		return err
-	}
-	img, err := openImageSource(filepath.Join(*work, fw.cryptexImage), sec, n)
-	if err != nil {
-		return err
-	}
-	vol, err := img.reader()
-	if err != nil {
-		return err
-	}
-	open := func(name string) (*apfsFile, error) {
-		e, err := vol.Lookup(iosCacheDir + "/" + name)
-		if err != nil {
-			return nil, err
-		}
-		f, err := vol.OpenFileID(e.ID)
-		if err != nil {
-			return nil, err
-		}
-		return &apfsFile{f, uint64(f.Size)}, nil
-	}
-	main, err := open("dyld_shared_cache_arm64e")
-	if err != nil {
-		return err
-	}
-	images, err := mainImages(main.r)
-	if err != nil {
-		return err
-	}
-	// selectCodePatches reads the UUID of dir/dyld_shared_cache_arm64e: the raw main file's header.
-	hdr := make([]byte, 0x1000)
-	if _, err := main.r.ReadAt(hdr, 0); err != nil && err != io.EOF {
-		return err
-	}
-	pdir := filepath.Join(*work, "patchdir")
-	if err := os.WriteFile(filepath.Join(pdir, "dyld_shared_cache_arm64e"), hdr, 0o644); err != nil {
-		return err
-	}
-	selectCodePatches(pdir)
-	o := HostOptions()
-	fmt.Fprintf(os.Stderr, "cachefill: %d images, %d code patches, options %+v\n", len(images), len(activePatches), o)
-
-	var mu sync.Mutex
-	files := map[string]*pieceFile{}
-	get := func(name string) (*pieceFile, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		if pf := files[name]; pf != nil {
-			return pf, nil
-		}
-		f, err := open(name)
-		if err != nil {
-			return nil, err
-		}
-		meta, err := readPieceMeta(f.r, f.size, images)
-		if err != nil {
-			return nil, err
-		}
-		pf := &pieceFile{f, meta}
-		files[name] = pf
-		return pf, nil
-	}
-	os.Remove(*sock)
-	ln, err := net.Listen("unix", *sock)
-	if err != nil {
-		return err
-	}
-	os.Chmod(*sock, 0o777)
-	fmt.Fprintf(os.Stderr, "cachefill: listening on %s\n", *sock)
-	var asked, served, servedBytes atomic.Int64
-	start := time.Now()
-	for {
-		c, err := ln.Accept()
-		if err != nil {
-			return err
-		}
-		go func() {
-			defer c.Close()
-			line, err := bufio.NewReader(c).ReadString('\n')
-			if err != nil {
-				return
-			}
-			var name string
-			var off, ln uint64
-			t0 := time.Now()
-			answer := func(err error) {
-				fmt.Fprintf(c, "err %v\n", err)
-				fmt.Fprintf(os.Stderr, "cachefill: %q: %v\n", strings.TrimSpace(line), err)
-			}
-			if _, err := fmt.Sscanf(line, "fill %s %d %d\n", &name, &off, &ln); err != nil {
-				answer(fmt.Errorf("bad request: %w", err))
-				return
-			}
-			if !strings.HasPrefix(name, "dyld_shared_cache_arm64e") || strings.ContainsAny(name, "/\\") || ln == 0 || ln > 64<<20 {
-				answer(fmt.Errorf("bad request"))
-				return
-			}
-			if *slowEvery > 0 && asked.Add(1)%*slowEvery == 0 {
-				time.Sleep(*slowFor)
-			}
-			pf, err := get(name)
-			if err != nil {
-				answer(err)
-				return
-			}
-			if off >= pf.f.size || ln > pf.f.size-off {
-				answer(fmt.Errorf("out of range (size %d)", pf.f.size))
-				return
-			}
-			b, err := preparePiece(pf.f.r, pf.meta, off, off+ln, o)
-			if err == nil && uint64(len(b)) != ln {
-				err = fmt.Errorf("prepared %d bytes", len(b))
-			}
-			if err != nil {
-				answer(err)
-				return
-			}
-			fmt.Fprintf(c, "ok %d\n", ln)
-			if _, err := c.Write(b); err != nil {
-				fmt.Fprintf(os.Stderr, "cachefill: %s %d: write: %v\n", name, off, err)
-				return
-			}
-			k, sb := served.Add(1), servedBytes.Add(int64(ln))
-			fmt.Fprintf(os.Stderr, "cachefill: %s %d+%d in %d ms\n", name, off, ln, time.Since(t0).Milliseconds())
-			if k%100 == 0 {
-				fmt.Fprintf(os.Stderr, "cachefill: %d pieces, %d MiB served in %s; IPSW %d requests, %d MiB fetched\n",
-					k, sb>>20, time.Since(start).Round(time.Second), src.reqs.Load(), src.bytes.Load()>>20)
-			}
-		}()
-	}
 }
 
 type apfsFile struct {

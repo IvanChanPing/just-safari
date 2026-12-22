@@ -15,6 +15,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/xattr.h>
 #include <sys/un.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -24,6 +25,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 
 #include "fileport.h"
 #include "log.h"
@@ -31,6 +33,7 @@
 namespace idroid::lazycache {
 namespace {
 
+constexpr char kLazyAttr[] = "user.idroid.lazy";  // tools/fwprep/image.go lazyAttr
 constexpr int kMaxFiles = 160;        // the 24B156 cache has 85 files
 constexpr int kMaxRanges = 1024;      // its mappings: 3-4 per file
 constexpr uint32_t kMaxPieces = 1u << 17;  // 32 GiB of cache at 256 KiB a piece
@@ -52,6 +55,8 @@ int g_nfiles;
 Range g_ranges[kMaxRanges];
 std::atomic<int> g_nranges{0};
 uint32_t g_npieces;
+char g_dir[512];  // the lazy files' directory, where the filler listens; "" when nothing is lazy
+constexpr int kFillerWait = 120;  // seconds
 // Per process: the pieces this process has seen full (a full piece never empties).
 std::atomic<uint8_t> g_full[kMaxPieces];
 std::atomic<uint32_t> g_fills{0}, g_efaults{0};
@@ -107,6 +112,10 @@ int file_index(const char* host_path) {
   if (g_npieces + count > kMaxPieces) return -1;
   File& f = g_files[g_nfiles];
   strcpy(f.path, host_path);
+  if (!g_dir[0]) {
+    const char* slash = strrchr(host_path, '/');
+    if (slash) snprintf(g_dir, sizeof g_dir, "%.*s", static_cast<int>(slash - host_path), host_path);
+  }
   f.size = size;
   f.piece = piece;
   f.first = g_npieces;
@@ -158,40 +167,57 @@ bool copy_bytes(int src, uint64_t from, int dst, uint64_t to, uint64_t len) {
   return ok;
 }
 
-// Slice 3: with no FILE.full, the bytes come from the filler (fwprep cachefill, tools/fwprep/
-// cachepiece.go), which prepares them from Apple's IPSW. It listens at <the file's dir>/lazyfill.sock
-// (beside the cache files, so every guest process finds it without any environment). Request
-// "fill <name> <off> <len>\n", answer "ok <len>\n" and the bytes, or "err <why>\n". Only system calls
-// and an anonymous mapping: this runs in signal context. The bytes go to dst at `to`.
-bool fetch_from_filler(const File& f, uint64_t off, uint64_t len, int dst, uint64_t to) {
+// A connection to the filler, above the guest's descriptors; -1 when there is none (logged). The address of a socket holds
+// 107 characters, and an app's files directory plus the cache's is more: the directory's descriptor in /proc stands for it.
+// A filler that is starting, or being started again, is waited for.
+int filler_connect() {
+  if (!g_dir[0]) return -1;
+  const int dir = open_private(g_dir, O_PATH | O_DIRECTORY);
+  if (dir < 0) return -1;
   sockaddr_un sa{};
   sa.sun_family = AF_UNIX;
-  const char* slash = strrchr(f.path, '/');
-  const size_t dirlen = slash ? static_cast<size_t>(slash - f.path) : 0;
-  if (dirlen + sizeof "/lazyfill.sock" > sizeof sa.sun_path) {
-    logf("lazycache: filler socket path too long for %s", f.path);
-    return false;
-  }
-  memcpy(sa.sun_path, f.path, dirlen);
-  memcpy(sa.sun_path + dirlen, "/lazyfill.sock", sizeof "/lazyfill.sock");
-  const int low = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-  if (low < 0) return false;
-  const int s = fcntl(low, F_DUPFD_CLOEXEC, fileport::kPrivate);  // above the guest's numbers (open_private)
-  close(low);
-  if (s < 0) return false;
-  timeval tv{180, 0};  // one piece from Apple's CDN; a phone's network can stall
-  setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-  bool ok = false;
-  char line[640];
-  void* buf = MAP_FAILED;
-  do {
-    if (connect(s, reinterpret_cast<sockaddr*>(&sa), sizeof sa) != 0) {
-      logf("lazycache: filler %s: %s", sa.sun_path, strerror(errno));
+  snprintf(sa.sun_path, sizeof sa.sun_path, "/proc/self/fd/%d/lazyfill.sock", dir);
+  int s = -1;
+  for (int tries = 0;; ++tries) {
+    const int low = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (low < 0) break;
+    s = fcntl(low, F_DUPFD_CLOEXEC, fileport::kPrivate);  // above the guest's numbers (open_private)
+    close(low);
+    if (s < 0) break;
+    if (connect(s, reinterpret_cast<sockaddr*>(&sa), sizeof sa) == 0) break;
+    const int err = errno;
+    close(s);
+    s = -1;
+    if ((err != ENOENT && err != ECONNREFUSED && err != EAGAIN && err != EINTR) || tries == kFillerWait * 10) {
+      logf("lazycache: filler %s/lazyfill.sock: %s", g_dir, strerror(err));
       break;
     }
-    const int n = snprintf(line, sizeof line, "fill %s %llu %llu\n", base_name(f.path),
-                           static_cast<unsigned long long>(off), static_cast<unsigned long long>(len));
-    if (n <= 0 || n >= static_cast<int>(sizeof line) || write(s, line, static_cast<size_t>(n)) != n) break;
+    if (tries == 0) logf("lazycache: waiting for the filler (%s)", strerror(err));
+    timespec pause{0, 100 * 1000 * 1000};
+    nanosleep(&pause, nullptr);
+  }
+  close(dir);
+  if (s >= 0) {
+    timeval tv{180, 0};  // one piece from Apple's CDN; a phone's network can stall
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+  }
+  return s;
+}
+
+// Sends one request to the filler (tools/fwprep/filler.go: "fill <name> <off> <len>\n" or "file <volume> <inode>\n") and
+// writes the bytes of its answer ("ok <len>\n" and the bytes, or "err <why>\n") to dst at `to`. Only system calls and an
+// anonymous mapping: this runs in signal context.
+bool fetch_from_filler(const char* request, uint64_t len, int dst, uint64_t to) {
+  const int s = filler_connect();
+  if (s < 0) return false;
+  bool ok = false;
+  char line[640];
+  constexpr size_t kBuf = 1 << 20;
+  const size_t cap = len < kBuf ? static_cast<size_t>(len) : kBuf;
+  void* buf = MAP_FAILED;
+  do {
+    const size_t n = strlen(request);
+    if (write(s, request, n) != static_cast<ssize_t>(n)) break;
     size_t got = 0;  // the answer's first line, a byte at a time
     while (got + 1 < sizeof line) {
       const ssize_t r = ::read(s, line + got, 1);
@@ -201,34 +227,39 @@ bool fetch_from_filler(const File& f, uint64_t off, uint64_t len, int dst, uint6
     }
     line[got] = 0;
     if (strncmp(line, "ok ", 3) != 0 || strtoull(line + 3, nullptr, 10) != len) {
-      logf("lazycache: filler answered %s piece at %llu: %s", base_name(f.path), static_cast<unsigned long long>(off),
-           got ? line : "(nothing)");
+      logf("lazycache: filler answered %.*s: %s", static_cast<int>(n - 1), request, got ? line : "(nothing)");
       break;
     }
-    buf = mmap(nullptr, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    buf = mmap(nullptr, cap, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (buf == MAP_FAILED) break;
     uint64_t have = 0;
-    while (have < len) {
-      const ssize_t r = ::read(s, static_cast<char*>(buf) + have, static_cast<size_t>(len - have));
+    bool wrote = true;
+    while (have < len && wrote) {
+      const size_t want = len - have < cap ? static_cast<size_t>(len - have) : cap;
+      const ssize_t r = ::read(s, buf, want);
       if (r < 0 && errno == EINTR) continue;
       if (r <= 0) break;
-      have += static_cast<uint64_t>(r);
+      for (ssize_t done = 0; done < r && wrote;) {
+        const ssize_t w = pwrite(dst, static_cast<char*>(buf) + done, static_cast<size_t>(r - done),
+                                 static_cast<off_t>(to + have + static_cast<uint64_t>(done)));
+        if (w < 0 && errno == EINTR) continue;
+        if (w <= 0) {
+          logf("lazycache: writing %.*s: %s", static_cast<int>(n - 1), request, strerror(errno));
+          wrote = false;
+        } else {
+          done += w;
+        }
+      }
+      if (wrote) have += static_cast<uint64_t>(r);
     }
     if (have != len) {
-      logf("lazycache: filler sent %llu of %llu bytes", static_cast<unsigned long long>(have),
-           static_cast<unsigned long long>(len));
+      logf("lazycache: %llu of %llu bytes for %.*s", static_cast<unsigned long long>(have),
+           static_cast<unsigned long long>(len), static_cast<int>(n - 1), request);
       break;
     }
     ok = true;
-    for (uint64_t done = 0; done < len && ok;) {
-      const ssize_t w = pwrite(dst, static_cast<char*>(buf) + done, static_cast<size_t>(len - done),
-                               static_cast<off_t>(to + done));
-      if (w < 0 && errno == EINTR) continue;
-      if (w <= 0) ok = false;
-      else done += static_cast<uint64_t>(w);
-    }
   } while (false);
-  if (buf != MAP_FAILED) munmap(buf, len);
+  if (buf != MAP_FAILED) munmap(buf, cap);
   close(s);
   return ok;
 }
@@ -264,7 +295,10 @@ int fill(int fi, uint64_t n, uint64_t pc) {
       const int sfd = open_private(src, O_RDONLY);
       if (sfd < 0 && errno == ENOENT) {
         // Slice 3: no whole copy; the filler prepares the piece from Apple's IPSW.
-        if (fetch_from_filler(f, n * f.piece + have, want - have, fd, have)) rc = 1;
+        char request[640];
+        snprintf(request, sizeof request, "fill %s %llu %llu\n", base_name(f.path),
+                 static_cast<unsigned long long>(n * f.piece + have), static_cast<unsigned long long>(want - have));
+        if (fetch_from_filler(request, want - have, fd, have)) rc = 1;
         else logf("lazycache: no source for %s piece %llu (no %s, filler failed)", base_name(f.path),
                   static_cast<unsigned long long>(n), src);
       } else if (sfd < 0) {
@@ -426,6 +460,44 @@ void prefill(uint64_t addr, uint64_t len) {
     const uint64_t p0 = (rg.file_off + (lo - rg.lo)) / g_files[rg.file].piece, p1 = (rg.file_off + (hi - 1 - rg.lo)) / g_files[rg.file].piece;
     for (uint64_t p = p0; p <= p1; ++p) fill(rg.file, p, 0);
   }
+}
+
+bool file(const char* host_path, bool run) {
+  if (!g_dir[0]) return true;
+  char mark[64];
+  ssize_t n = getxattr(host_path, kLazyAttr, mark, sizeof mark - 1);
+  if (n <= 0) return true;
+  if (mark[0] == 'x' && !run) return true;
+  const int fd = open_private(host_path, O_RDWR);
+  if (fd < 0) {
+    logf("lazycache: cannot open %s: %s", host_path, strerror(errno));
+    return false;
+  }
+  while (flock(fd, LOCK_EX) != 0 && errno == EINTR) {
+  }
+  bool ok = true;
+  struct stat st;
+  n = fgetxattr(fd, kLazyAttr, mark, sizeof mark - 1);  // still, or did another process fetch it meanwhile?
+  if (n > 0 && fstat(fd, &st) == 0) {
+    mark[n] = 0;
+    char request[96];
+    snprintf(request, sizeof request, "file %s\n", mark[0] == 'x' ? mark + 2 : mark);
+    ok = fetch_from_filler(request, static_cast<uint64_t>(st.st_size), fd, 0);
+    if (ok) {
+      const timespec times[2] = {st.st_atim, st.st_mtim};  // iOS compares some files' dates with what it noted of them
+      futimens(fd, times);
+      ok = fremovexattr(fd, kLazyAttr) == 0;
+    }
+    logf("lazycache: file %s (%lld bytes, %s)%s", host_path, static_cast<long long>(st.st_size), run ? "run" : "opened",
+         ok ? "" : ": NOT fetched");
+  }
+  flock(fd, LOCK_UN);
+  close(fd);
+  return ok;
+}
+
+void file_replaced(const char* host_path) {
+  if (g_dir[0]) removexattr(host_path, kLazyAttr);
 }
 
 void note_efault() {

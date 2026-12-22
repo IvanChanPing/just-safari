@@ -138,6 +138,8 @@ func install(args []string) error {
 	remote := fl.String("remote-ipsw", "", "Just Safari: read the IPSW at this URL in place (HTTP ranges) and fetch only the kept files (remoteipsw.go)")
 	remoteExtra := fl.String("remote-extra", "", "Just Safari: more paths to keep, comma separated; System volume paths, or cryptex:<path in the OS cryptex>")
 	shell := fl.String("shell", "springboard", "Just Safari: springboard (the Home Screen) or checkerboard (boot environment diagnostics: CheckerBoard, no Home Screen; justsafari.go)")
+	phone := fl.Bool("phone", false, "Just Safari: with -remote-ipsw, the whole system Safari needs in about 2.5 GB (phoneinstall.go)")
+	languages := fl.String("languages", "", "Just Safari: with -phone, languages besides English to keep, comma separated (fr,zh-Hans)")
 	keep := fl.Bool("keep", false, "keep the images afterwards")
 	device := fl.String("device", phoneDevice, "the device the firmware is for")
 	fl.Parse(args)
@@ -147,6 +149,12 @@ func install(args []string) error {
 	fw, ok := firmwares[*device]
 	if !ok {
 		return fmt.Errorf("no firmware known for %s", *device)
+	}
+	if *phone {
+		if *remote == "" || *local || *device != phoneDevice {
+			return fmt.Errorf("-phone is for %s with -remote-ipsw", phoneDevice)
+		}
+		return installPhone(*remote, *firmware, *root, *ikernel, *shell, strings.FieldsFunc(*languages, func(r rune) bool { return r == ',' }))
 	}
 	img := func(name string) string { return filepath.Join(*firmware, name) }
 	open := func(name string) (*image, error) { return openImage(img(name)) }
@@ -354,21 +362,8 @@ func install(args []string) error {
 
 	step("data")
 	// The boot environment first: the data step's launchd.plist trim reads it (justSafariKeepFor).
-	switch *shell {
-	case "checkerboard":
-		if err := os.MkdirAll(filepath.Join(*root, filepath.Dir(osEnvironmentPath)), 0o755); err != nil {
-			return err
-		}
-		if err := writeFileAtomic(filepath.Join(*root, osEnvironmentPath), []byte("diagnostics\n")); err != nil {
-			return fmt.Errorf("boot environment: %w", err)
-		}
-		if err := justSafariCheckerBoardOpensSafari(*root); err != nil {
-			return fmt.Errorf("CheckerBoard -> Safari: %w", err)
-		}
-	case "springboard":
-		os.Remove(filepath.Join(*root, osEnvironmentPath))
-	default:
-		return fmt.Errorf("-shell %q: springboard or checkerboard", *shell)
+	if err := setShell(*root, *shell); err != nil {
+		return err
 	}
 	if *remote != "" {
 		if err := stageSafari(*root); err != nil {
@@ -404,6 +399,27 @@ func install(args []string) error {
 	// (lazy-boot run 50800816084).
 	if *remote != "" { filepath.Walk(*root, func(p string, i os.FileInfo, e error) error { if e == nil && !i.IsDir() && !strings.HasSuffix(p, "/usr/lib/dyld") && !strings.HasSuffix(p, "/sbin/launchd") && !strings.HasSuffix(p, "/System/Cryptexes/OS") &&!strings.HasSuffix(p, "/com.apple.dyld/dyld_shared_cache_arm64e") && !strings.Contains(p, "/MobileSafari.app/") && !remoteExtraKept(*root, p) { os.Remove(p) }; return nil }) } // Just Safari (owner order 2026-12-20): keep only Safari.app, dyld, sbin/launchd and the main shared-cache file; delete every other file
 	step("done")
+	return nil
+}
+
+// setShell chooses what the root boots to (-shell).
+func setShell(root, shell string) error {
+	switch shell {
+	case "checkerboard":
+		if err := os.MkdirAll(filepath.Join(root, filepath.Dir(osEnvironmentPath)), 0o755); err != nil {
+			return err
+		}
+		if err := writeFileAtomic(filepath.Join(root, osEnvironmentPath), []byte("diagnostics\n")); err != nil {
+			return fmt.Errorf("boot environment: %w", err)
+		}
+		if err := justSafariCheckerBoardOpensSafari(root); err != nil {
+			return fmt.Errorf("CheckerBoard -> Safari: %w", err)
+		}
+	case "springboard":
+		os.Remove(filepath.Join(root, osEnvironmentPath))
+	default:
+		return fmt.Errorf("-shell %q: springboard or checkerboard", shell)
+	}
 	return nil
 }
 

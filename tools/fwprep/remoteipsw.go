@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -78,6 +79,8 @@ type remoteIPSW struct {
 	client *http.Client
 	reqs   atomic.Int64
 	bytes  atomic.Int64
+	seen   sync.Map     // offsets read
+	again  atomic.Int64 // bytes read at an offset read before
 }
 
 // openRemoteIPSW checks the server has the IPSW install expects (its size) and takes ranges.
@@ -143,6 +146,9 @@ func (h *remoteIPSW) ReadAt(p []byte, off int64) (int, error) {
 		}
 		h.reqs.Add(1)
 		h.bytes.Add(int64(n))
+		if _, was := h.seen.LoadOrStore(off, true); was {
+			h.again.Add(int64(n))
+		}
 		if short {
 			return n, io.EOF
 		}

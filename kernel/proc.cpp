@@ -45,6 +45,7 @@
 #include "darwin.h"
 #include "ipc.h"
 #include "kevent.h"
+#include "lazycache.h"
 #include "loader.h"
 #include "log.h"
 #include "maps_reader.h"
@@ -937,6 +938,7 @@ static int validate_exec_image_impl(const char* path_in, const char* base) {
     int e = path::resolve(path_buf, true, host_path, nullptr, base);
     if (e) return e;
     if (access(host_path, X_OK) != 0) return d::err(errno);
+    if (!lazycache::file(host_path, true)) return d::EIO_;
     int sfd = open(host_path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (sfd < 0) {
       if (errno == EMFILE || errno == ENFILE) return 0;

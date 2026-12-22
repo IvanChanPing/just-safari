@@ -1,0 +1,470 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package main
+
+// The phone install (`fwprep install -remote-ipsw URL -phone`): an iOS root for a phone with 3 GB free that runs Safari
+// and holds only what Safari was seen to read. The IPSW is read in place on Apple's server.
+//
+//   - phone/keep.txt less phone/minus-*.txt: the files with contents, as recorded in CI boots (lazy-boot.yml). A name in
+//     the list is the file's place in the installed root; "*" stands for an app container's UUID.
+//   - The other files in the same folders, and in phone/folders.txt's, are placeholders: name, size and mode, no contents,
+//     marked with their inode (lazyAttr). ikernel fetches one when iOS first opens it (kernel/lazycache.cpp file), or, for
+//     phone/minus-*.txt, runs it: iOS opens those at every boot (LaunchServices) and does without what is in them.
+//   - Other folders are not made, nor .lproj folders of languages the phone does not use.
+//   - The shared cache is lazy (kernel/lazycache.h): placeholders and pieces of 128 KiB (smaller ones are more mappings
+//     than Android allows a process). phone/pieces.txt's are fetched now, the rest when touched.
+//
+// Afterwards iOS runs only with a filler beside it (`fwprep cachefill`).
+
+import (
+	"bytes"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	apfs "github.com/blacktop/go-apfs"
+	"github.com/blacktop/go-apfs/types"
+)
+
+var (
+	//go:embed phone/keep.txt
+	phoneKeepText string
+	//go:embed phone/minus-programs.txt
+	phoneMinusProgramsText string
+	//go:embed phone/minus-context.txt
+	phoneMinusContextText string
+	//go:embed phone/folders.txt
+	phoneFoldersText string
+	//go:embed phone/pieces.txt
+	phonePiecesText string
+)
+
+const (
+	phonePiece = 128 << 10
+	// phoneInstallMark is in every root of a phone install; the app takes a root without it for none (Kernel.hasFirmware).
+	phoneInstallMark = "System/Library/Caches/idroid/phone-install"
+)
+
+func textLines(text string) []string {
+	return slices.DeleteFunc(strings.Split(text, "\n"), func(l string) bool { return l == "" || l[0] == '#' })
+}
+
+type phoneList struct {
+	files   map[string]bool // places in the root
+	minus   map[string]bool
+	parents map[string]bool // every folder above one of files
+	folders map[string]bool
+	lproj   map[string]bool
+}
+
+func newPhoneList(languages []string) *phoneList {
+	l := &phoneList{map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{"Base": true, "English": true, "en": true}}
+	for _, f := range textLines(phoneKeepText) {
+		l.files[f] = true
+	}
+	for _, f := range append(textLines(phoneMinusProgramsText), textLines(phoneMinusContextText)...) {
+		delete(l.files, f)
+		l.minus[f] = true
+	}
+	for f := range l.files {
+		for d := filepath.Dir(f); d != "." && !l.parents[d]; d = filepath.Dir(d) {
+			l.parents[d] = true
+		}
+	}
+	for _, f := range textLines(phoneFoldersText) {
+		l.folders[f] = true
+	}
+	for _, lang := range languages {
+		lang = strings.ReplaceAll(lang, "-", "_")
+		for ; lang != ""; lang = lang[:max(0, strings.LastIndexByte(lang, '_'))] { // zh_Hans_CN, zh_Hans, zh
+			l.lproj[lang], l.lproj[strings.ReplaceAll(lang, "_", "-")] = true, true
+		}
+	}
+	return l
+}
+
+const (
+	stagedApps  = "private/var/staged_system_apps/"
+	cryptexOS   = "private/preboot/Cryptexes/OS"
+	cryptexApp  = "private/preboot/Cryptexes/App"
+	appBundlesX = "private/var/containers/Bundle/Application/*/"
+)
+
+// place is where a volume's path ends up in the installed root, as the list has it: stageSystemApps moves the staged apps
+// to containers.
+func (l *phoneList) place(vol, rel string) string {
+	switch vol {
+	case "c":
+		return cryptexOS + "/" + rel
+	case "a":
+		return cryptexApp + "/" + rel
+	}
+	if rest, ok := strings.CutPrefix(rel, stagedApps); ok {
+		return appBundlesX + rest
+	}
+	return rel
+}
+
+func (l *phoneList) folder(vol, rel string) bool {
+	if rest, ok := strings.CutPrefix(rel, stagedApps); ok && prunedPosterApps[strings.SplitN(rest, "/", 2)[0]] {
+		return false // stageSystemApps would only put them aside
+	}
+	p := l.place(vol, rel)
+	if l.parents[p] || l.folders[p] || rel+"/" == stagedApps {
+		return true
+	}
+	if lang, ok := strings.CutSuffix(filepath.Base(rel), ".lproj"); ok {
+		return l.lproj[lang]
+	}
+	// The Data volume's own folders, but not those inside other apps.
+	return vol == "s" && strings.HasPrefix(rel, "private/") && !strings.HasPrefix(rel, stagedApps)
+}
+
+// contents: whether a file is fetched now. The Info.plist of bundles are read by this program too (justSafariTrim,
+// stageSystemApps), which no filler helps.
+func (l *phoneList) contents(vol, rel string) bool {
+	return l.files[l.place(vol, rel)] || strings.HasSuffix(rel, ".appex/Info.plist") || strings.HasSuffix(rel, ".app/Info.plist")
+}
+
+func (l *phoneList) options(vol string) extractOptions {
+	return extractOptions{
+		filter: func(dir string, entries []apfs.Entry) []apfs.Entry {
+			return slices.DeleteFunc(entries, func(e apfs.Entry) bool {
+				rel := e.Name
+				if dir != "" {
+					rel = dir + "/" + e.Name
+				}
+				if e.Type == uint16(types.DT_DIR) {
+					return !l.folder(vol, rel)
+				}
+				// The APFS driver's placeholder; the shared cache is made by lazyCache.
+				return (vol == "s" && rel == ".file") || (vol == "c" && dir == iosCacheDir && strings.HasPrefix(e.Name, "dyld_shared_cache_"))
+			})
+		},
+		lazy: func(rel string) string {
+			if l.contents(vol, rel) {
+				return ""
+			}
+			if l.minus[l.place(vol, rel)] {
+				return "x " + vol
+			}
+			return vol
+		},
+	}
+}
+
+// lazyCache makes the shared cache in dir: for each file a placeholder NAME of its size and NAME.pieces with an empty file
+// for each piece, then the overlay files ikernel reads beside them (saveCPUFile).
+func lazyCache(f *filler, dir string) error {
+	f.mu.Lock()
+	vol, err := f.volume("c")
+	var entries []apfs.Entry
+	if err == nil {
+		var top apfs.Entry
+		if top, err = vol.Lookup(iosCacheDir); err == nil {
+			entries, err = vol.ReadDirID(top.ID)
+		}
+	}
+	f.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	if _, err := f.cacheFile("dyld_shared_cache_arm64e"); err != nil { // the images' table and the header first
+		return err
+	}
+	n := 0
+	for _, e := range entries {
+		if !cacheFileName.MatchString(e.Name) {
+			continue
+		}
+		f.mu.Lock()
+		raw, err := f.rawCache(e.Name)
+		f.mu.Unlock()
+		if err != nil {
+			return fmt.Errorf("%s: %w", e.Name, err)
+		}
+		path := filepath.Join(dir, e.Name)
+		if err := os.WriteFile(path, nil, 0o644); err != nil {
+			return err
+		}
+		if err := os.Truncate(path, int64(raw.size)); err != nil {
+			return err
+		}
+		if err := os.Mkdir(path+".pieces", 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(path+".pieces/size", []byte(strconv.Itoa(phonePiece)+"\n"), 0o644); err != nil {
+			return err
+		}
+		for i := uint64(0); i*phonePiece < raw.size; i++ {
+			if err := os.WriteFile(path+".pieces/"+strconv.FormatUint(i, 10), nil, 0o644); err != nil {
+				return err
+			}
+		}
+		n++
+	}
+	fmt.Fprintf(os.Stderr, "fwprep: phone: %d lazy cache files\n", n)
+	// saveCPUOverlay's files. It goes by the cache's UUID and reads its code; both are the filler's here.
+	main := filepath.Join(f.headerDir(), "dyld_shared_cache_arm64e")
+	hdr, err := os.ReadFile(main)
+	if err != nil {
+		return err
+	}
+	if id := hex.EncodeToString(hdr[0x58:0x68]); id != phoneCacheUUID {
+		return fmt.Errorf("the shared cache is %s, expected %s", id, phoneCacheUUID)
+	}
+	defer func(was func(string, codePatch) error) { cpuCodeCheck = was }(cpuCodeCheck)
+	cpuCodeCheck = f.checkCPUCode
+	for _, name := range []string{cpuFile, cpuAppsFile, alwaysFile} {
+		if err := saveCPUFile(main, dir, phoneCacheUUID, name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkCPUCode is the function of that name for a lazy cache.
+func (f *filler) checkCPUCode(path string, p codePatch) error {
+	name := filepath.Base(path)
+	pf, err := f.cacheFile(name)
+	if err != nil {
+		return err
+	}
+	size := uint64(len(p.words) * 4)
+	for _, m := range pf.meta.plain {
+		if m.initp&4 == 0 || p.addr < m.addr || size > m.size || p.addr-m.addr > m.size-size {
+			continue
+		}
+		b, err := f.piece(name, m.foff+p.addr-m.addr, size)
+		if err != nil {
+			return err
+		}
+		if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) == p.sum {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s: unexpected CPU patch target at %#x", name, p.addr)
+}
+
+type pieceRun struct {
+	name     string
+	from, to uint64 // pieces, to included
+}
+
+var pieceRunText = regexp.MustCompile(`^(\d+)(?:-(\d+))?$`)
+
+// phonePieces is phone/pieces.txt in runs of at most 8 pieces, one read of the IPSW each.
+func phonePieces() ([]pieceRun, error) {
+	var out []pieceRun
+	for _, line := range textLines(phonePiecesText) {
+		name, list, ok := strings.Cut(line, " ")
+		if !ok {
+			return nil, fmt.Errorf("phone/pieces.txt: %q", line)
+		}
+		for _, r := range strings.Split(list, ",") {
+			m := pieceRunText.FindStringSubmatch(r)
+			if m == nil {
+				return nil, fmt.Errorf("phone/pieces.txt: %s: %q", name, r)
+			}
+			a, _ := strconv.ParseUint(m[1], 10, 32)
+			b := a
+			if m[2] != "" {
+				b, _ = strconv.ParseUint(m[2], 10, 32)
+			}
+			for ; a <= b; a += 8 {
+				out = append(out, pieceRun{name, a, min(a+7, b)})
+			}
+		}
+	}
+	return out, nil
+}
+
+// prefill fetches the pieces every boot of Safari was seen to use.
+func (f *filler) prefill(dir string, progress func(done, total int64)) error {
+	runs, err := phonePieces()
+	if err != nil {
+		return err
+	}
+	total := int64(0)
+	for _, r := range runs {
+		total += int64(r.to-r.from+1) * phonePiece
+	}
+	var next, done atomic.Int64
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for range workers {
+		wg.Go(func() {
+			for {
+				i := next.Add(1) - 1
+				if i >= int64(len(runs)) {
+					return
+				}
+				if err := f.prefillRun(dir, runs[i]); err != nil {
+					next.Store(int64(len(runs))) // the others stop as well
+					errs <- fmt.Errorf("%s pieces %d-%d: %w", runs[i].name, runs[i].from, runs[i].to, err)
+					return
+				}
+				progress(done.Add(int64(runs[i].to-runs[i].from+1)*phonePiece), total)
+			}
+		})
+	}
+	wg.Wait()
+	close(errs)
+	return <-errs
+}
+
+func (f *filler) prefillRun(dir string, r pieceRun) error {
+	pf, err := f.cacheFile(r.name)
+	if err != nil {
+		return err
+	}
+	lo, hi := r.from*phonePiece, min((r.to+1)*phonePiece, pf.f.size)
+	if lo >= hi {
+		return fmt.Errorf("past the end (size %d)", pf.f.size)
+	}
+	b, err := f.piece(r.name, lo, hi-lo)
+	if err != nil {
+		return err
+	}
+	for i := r.from; len(b) > 0; i++ {
+		n := min(len(b), phonePiece)
+		if err := os.WriteFile(filepath.Join(dir, r.name+".pieces", strconv.FormatUint(i, 10)), b[:n], 0o644); err != nil {
+			return err
+		}
+		b = b[n:]
+	}
+	return nil
+}
+
+func installPhone(url, firmware, root, ikernel, shell string, languages []string) error {
+	fw := firmwares[phoneDevice]
+	if err := os.RemoveAll(root); err != nil {
+		return err
+	}
+	var current string
+	var started time.Time
+	f := newFiller(url, firmware)
+	step := func(name string) {
+		if current != "" {
+			fmt.Fprintf(os.Stderr, "fwprep: %s took %s; %s\n", current, time.Since(started).Round(time.Millisecond), f.fetched())
+		}
+		current, started = name, time.Now()
+		fmt.Println("step", name)
+	}
+	list := newPhoneList(languages)
+	unpack := func(vol, dest string, progress func(files, bytes int64)) error {
+		f.mu.Lock()
+		im, err := f.image(vol)
+		f.mu.Unlock()
+		if err != nil {
+			return err
+		}
+		return extract(im, "", dest, list.options(vol), progress)
+	}
+
+	step("system")
+	if err := unpack("s", root, progressBytes); err != nil {
+		return fmt.Errorf("system volume: %w", err)
+	}
+	step("cryptex")
+	if err := unpack("c", filepath.Join(root, cryptexOS), progressBytes); err != nil {
+		return fmt.Errorf("OS cryptex: %w", err)
+	}
+	if err := unpack("a", filepath.Join(root, cryptexApp), nil); err != nil { // small: no progress of its own, as in install
+		return fmt.Errorf("App cryptex: %w", err)
+	}
+
+	step("cache")
+	cacheDir := filepath.Join(root, cryptexOS, iosCacheDir)
+	if err := lazyCache(f, cacheDir); err != nil {
+		return fmt.Errorf("shared cache: %w", err)
+	}
+	last := int64(0)
+	var mu sync.Mutex
+	if err := f.prefill(cacheDir, func(done, total int64) {
+		mu.Lock()
+		defer mu.Unlock()
+		if done-last >= 4<<20 || done == total {
+			last = done
+			fmt.Printf("progress %d %d\n", done, total)
+		}
+	}); err != nil {
+		return fmt.Errorf("shared cache: %w", err)
+	}
+
+	step("registry")
+	idroid := filepath.Join(root, filepath.Dir(phoneInstallMark))
+	if err := os.MkdirAll(idroid, 0o755); err != nil {
+		return err
+	}
+	// `fwprep job` would otherwise look for code to patch in the placeholders.
+	if err := writeFileAtomic(filepath.Join(idroid, "cache-patches.version"), []byte(phoneCachePatchVersion)); err != nil {
+		return err
+	}
+	if _, err := ensureDeviceIdentity(root); err != nil {
+		return fmt.Errorf("device identity: %w", err)
+	}
+	tree, err := f.archive.tree()
+	if err != nil {
+		return fmt.Errorf("device tree: %w", err)
+	}
+	treePath := filepath.Join(firmware, fw.deviceTree)
+	if err := os.WriteFile(treePath, tree, 0o600); err != nil {
+		return err
+	}
+	if err := installRegistry(root, treePath); err != nil {
+		return fmt.Errorf("registry: %w", err)
+	}
+
+	step("data")
+	if err := setShell(root, shell); err != nil {
+		return err
+	}
+	// newfs_apfs runs under ikernel, on the lazy cache.
+	ln, err := listenIn(cacheDir)
+	if err != nil {
+		return fmt.Errorf("filler: %w", err)
+	}
+	served := make(chan error, 1)
+	go func() { served <- f.serve(ln) }()
+	err = prepareData(root, ikernel, false, "no")
+	ln.Close()
+	<-served
+	if err != nil {
+		return fmt.Errorf("data volume: %w", err)
+	}
+	for _, name := range []string{".system-volume", "private/var/.data-volume"} {
+		if err := os.WriteFile(filepath.Join(root, name), nil, 0o644); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, phoneInstallMark), []byte("1\n"), 0o644); err != nil {
+		return err
+	}
+	step("done")
+	return nil
+}
+
+// phoneListProblems is what in the lists cannot be right, for the tests.
+func phoneListProblems() []string {
+	var out []string
+	for _, f := range textLines(phoneKeepText + phoneFoldersText) {
+		if strings.HasPrefix(f, "/") || strings.HasSuffix(f, "/") || bytes.ContainsAny([]byte(f), "\t\r") || filepath.Clean(f) != f {
+			out = append(out, f)
+		}
+	}
+	return out
+}

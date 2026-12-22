@@ -1,6 +1,21 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 SLICE 4 STARTED: the phone install exists: `fwprep install -remote-ipsw URL -phone -shell checkerboard` (tools/fwprep/phoneinstall.go, filler.go).
+  VERIFIED on the box (x86, stand-in for ikernel, real Apple server): 73 s, 3.76 GB fetched (611 MiB of it twice), root 2228 MiB, 6.2k folders, 18.4k
+  placeholders; launchd jobs kept = CI's full boot less the 14 dropped names; every file the lean boots read is there. Go tests pass, kernel files
+  syntax-checked. NOT booted yet.
+  How: listed files whole; other files in the same folders are placeholders marked user.idroid.lazy "[x ]VOL INODE"; ikernel lazycache::file()
+  fetches one when iOS opens it (x: only when it is run; those are phone/minus-*.txt, which iOS opens at every boot without needing them), so a file
+  the list misses is no longer read as zeros. The GPU path was never run on CI (it draws on the CPU): this is what covers its files; folders with
+  .metallib are kept. 11273 of the 11310 cache pieces lean boots use are the same in all 8: phone/pieces.txt, fetched during setup.
+  The filler's socket path on a phone is longer than a socket address holds (107): both sides go through /proc/self/fd. The filler opens the
+  IPSW at the first request (iOS starts offline), and a second filler waits for the first to end.
+  Lists moved: docs/phone-*.txt -> tools/fwprep/phone/. tools/fwprep/tree.go dumps Apple's whole file tree by range in under 2 minutes.
+  SIZE RISK: on a phone's f2fs every file and folder costs 4 KiB that ext4's du did not show: 48k pieces = 187 MB. CI now installs on f2fs (df).
+  NEXT: read the run of this commit (lazy=install 1-3, 4slow; ipsw as the control). Then the app: Kernel.java starts the filler, hasFirmware asks for
+  System/Library/Caches/idroid/phone-install (the old v0.11.0.33 root on the owner's phone has sbin/launchd but not that), FirmwareInstall passes -phone
+  -shell checkerboard -languages, storage check, our ikernel in the APK (build-just-safari.sh takes the official one today).
 - 2026-12-22 RUN 50966372516 (988aa28): 10 of 10 boots (8 lean, 2 with a slow network): Safari up, 0 crashes of any program, reopened in 2 s. Viewed
   (ipsw, on, lean1, lean2, lean8slow): share sheet (not in lean1's shot), number keys, http://127.0.0.1 test page, file input menu
   (Photo Library / Take Photo / Choose File), password field + keyboard, print options with preview. Lean 2496-2501 MiB = 2.62 GB in 8 of 8.

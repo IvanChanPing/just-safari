@@ -1030,7 +1030,7 @@ func saveCPUFile(main, dir, id, name string) error {
 		if p.cpuSubcache == "" || (id == padCacheUUID && !p.padCPU) || overlayFile(p) != name {
 			continue
 		}
-		if err := checkCPUCode(main+p.cpuSubcache, p); err != nil {
+		if err := cpuCodeCheck(main+p.cpuSubcache, p); err != nil {
 			// An app boot can continue after a failed job. Discard a stale overlay.
 			if e := os.Remove(path); e != nil && !os.IsNotExist(e) {
 				return e
@@ -1047,6 +1047,9 @@ func saveCPUFile(main, dir, id, name string) error {
 	}
 	return writeFileAtomic(path, []byte(out.String()))
 }
+
+// cpuCodeCheck is checkCPUCode, or the phone install's, whose cache files are placeholders (phoneinstall.go).
+var cpuCodeCheck = checkCPUCode
 
 func checkCPUCode(path string, p codePatch) error {
 	f, err := os.Open(path)

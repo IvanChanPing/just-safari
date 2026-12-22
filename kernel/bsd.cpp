@@ -848,6 +848,8 @@ Sys do_open(ThreadHost* th, int64_t dirfd, uint64_t p, int dflags, int mode) {
   }
   const int pinned = pin ? pin->fd : -1;
   if (pinned < 0 && destructive && d::is_read_only_host_path(host_path)) return Sys::fail(d::EROFS_);
+  if (lflags & O_TRUNC) lazycache::file_replaced(host_path);
+  else if (!(lflags & (O_PATH | O_DIRECTORY)) && !lazycache::file(host_path, false)) return Sys::fail(d::EIO_);
   diskimage::opening(host_path, lflags);  // DiskImageMounter's image: attached (no return)
   if ((lflags & O_TRUNC) && is_log_file(-1, host_path)) {
     logf("ikernel: pid %d (%s) opens the kernel log with O_TRUNC (%s): not truncated", proc::self_pid(),

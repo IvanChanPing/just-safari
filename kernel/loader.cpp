@@ -1098,6 +1098,7 @@ static int map_macho(const char* guest_path, uint32_t filetype, Image* out) {
   if (int e = path::resolve(guest_path, true, host, canonical)) return e;
   trap::VolumeAccess opening(host);
   if (!opening) return darwin::EBUSY_;
+  if (!lazycache::file(host, true)) return darwin::EIO_;
   int fd = open(host, O_RDONLY | O_CLOEXEC);
   if (fd < 0) return darwin::err(errno);
   struct stat st;

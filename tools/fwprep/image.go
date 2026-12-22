@@ -3,6 +3,8 @@
 package main
 
 import (
+	"cmp"
+	"errors"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -10,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -188,6 +191,7 @@ type fileJob struct {
 	id        uint64
 	path, rel string
 	first     *fileTarget // nil for an empty directory
+	lazy      string      // not "": a placeholder with this mark (extractOptions.lazy)
 }
 
 // All names of an inode share one write. Even if another worker gets there first,
@@ -207,7 +211,15 @@ type extractOptions struct {
 	// guest's mode where the host's differs (disk images: hfs.go).
 	meta       bool
 	quarantine []byte
+	// lazy: "" for a file to unpack, else the volume's letter: the file is made with its size and mode but no contents,
+	// and marked with where they are (lazyAttr) for ikernel to fetch when it is first opened (kernel/lazycache.h file),
+	// or with "x " before the letter only when it is first run. With it, files are also unpacked in the order of their
+	// inodes, near the order they lie in the image: a remote image is then read about once.
+	lazy func(rel string) string
 }
+
+// lazyAttr's value is "[x ]<volume letter> <inode in Apple's image>".
+const lazyAttr = "user.idroid.lazy"
 
 // metaReader is what meta needs of the volume (go-apfs-meta.patch).
 type metaReader interface {
@@ -225,6 +237,7 @@ type extractor struct {
 	jobs    chan fileJob
 	first   map[uint64]*fileTarget
 	dirs    []dirMode // in walk order: set backwards, children before parents
+	queue   []fileJob // with lazy: every job, sent once the walk has ended
 	files   atomic.Int64
 	bytes   atomic.Int64
 	dropped atomic.Int64 // meta: extended attributes too large for the host
@@ -304,6 +317,10 @@ func extract(img *image, from, dest string, opts extractOptions, progress func(f
 		}()
 	}
 	walkErr := e.dir(walker, top.ID, dest, "", stop)
+	slices.SortStableFunc(e.queue, func(a, b fileJob) int { return cmp.Compare(a.id, b.id) })
+	for _, job := range e.queue {
+		e.jobs <- job // the workers drain the channel after a failure too
+	}
 	close(e.jobs)
 	wg.Wait()
 	if walkErr != nil && failure == nil {
@@ -323,6 +340,17 @@ func extract(img *image, from, dest string, opts extractOptions, progress func(f
 	return failure
 }
 
+func (e *extractor) send(job fileJob, stop <-chan struct{}) {
+	if e.lazy != nil {
+		e.queue = append(e.queue, job)
+		return
+	}
+	select {
+	case e.jobs <- job:
+	case <-stop:
+	}
+}
+
 func (e *extractor) dir(r volumeReader, id uint64, dest, rel string, stop <-chan struct{}) error {
 	select {
 	case <-stop:
@@ -338,10 +366,7 @@ func (e *extractor) dir(r volumeReader, id uint64, dest, rel string, stop <-chan
 	}
 	if rel != "" {
 		if len(entries) == 0 {
-			select {
-			case e.jobs <- fileJob{id: id, path: dest, rel: rel}:
-			case <-stop:
-			}
+			e.send(fileJob{id: id, path: dest, rel: rel}, stop)
 			return nil
 		}
 		if err := e.mkdir(r, id, dest, false); err != nil {
@@ -372,16 +397,18 @@ func (e *extractor) dir(r volumeReader, id uint64, dest, rel string, stop <-chan
 				return err
 			}
 		case uint16(types.DT_REG):
+			if e.lazy != nil {
+				if vol := e.lazy(childRel); vol != "" {
+					e.send(fileJob{ent.ID, path, childRel, &fileTarget{path: path}, fmt.Sprintf("%s %d", vol, ent.ID)}, stop)
+					continue
+				}
+			}
 			first := e.first[ent.ID]
 			if first == nil {
 				first = &fileTarget{path: path}
 				e.first[ent.ID] = first
 			}
-			select {
-			case e.jobs <- fileJob{ent.ID, path, childRel, first}:
-			case <-stop:
-				return nil
-			}
+			e.send(fileJob{ent.ID, path, childRel, first, ""}, stop)
 		default:
 			// Devices, sockets, pipes: none belong in a root that is a host directory.
 		}
@@ -427,8 +454,8 @@ func (e *extractor) unpack(r volumeReader, buf []byte, job fileJob) error {
 		return e.mkdir(r, job.id, job.path, true)
 	}
 	first.once.Do(func() {
-		first.err = e.file(r, buf, job.id, first.path)
-		if first.err == nil && e.afterWrite != nil {
+		first.err = e.file(r, buf, job.id, first.path, job.lazy)
+		if first.err == nil && e.afterWrite != nil && job.lazy == "" {
 			first.err = e.afterWrite(first.path)
 		}
 	})
@@ -460,7 +487,7 @@ func linkOrCopy(from, to string) error {
 	return copyFile(from, to)
 }
 
-func (e *extractor) file(r volumeReader, buf []byte, id uint64, path string) error {
+func (e *extractor) file(r volumeReader, buf []byte, id uint64, path, lazy string) error {
 	f, err := r.OpenFileID(id)
 	if err != nil {
 		return err
@@ -474,8 +501,16 @@ func (e *extractor) file(r volumeReader, buf []byte, id uint64, path string) err
 	if err != nil {
 		return err
 	}
-	for off := int64(0); off < f.Size; {
-		n := min(int64(len(buf)), f.Size-off)
+	size := f.Size
+	if lazy != "" && size > 0 {
+		if err := errors.Join(out.Truncate(size), unix.Fsetxattr(int(out.Fd()), lazyAttr, []byte(lazy), 0)); err != nil {
+			out.Close()
+			return fmt.Errorf("placeholder: %w", err)
+		}
+		size = 0
+	}
+	for off := int64(0); off < size; {
+		n := min(int64(len(buf)), size-off)
 		got, err := f.ReadAt(buf[:n], off)
 		if err != nil && err != io.EOF {
 			out.Close()

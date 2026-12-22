@@ -58,8 +58,15 @@ var justSafariShellOnly = []string{
 	"WorldClockWidge",
 }
 
-// justSafariDrop: keep-list names to leave out of a diagnostics root for one test boot, comma-separated in
-// JUSTSAFARI_DROP (lazy-boot.yml sets it for the install and the boot). Every daemon that starts fills
+// justSafariUnneeded: keep-list names a diagnostics root does without. Safari came up without them in every
+// lean CI boot of runs 50963743647 and 50966372516, and every daemon that starts fills pieces of the shared cache.
+var justSafariUnneeded = []string{
+	"linkd", "contentlinkingd", "biomed", "searchd", "STExtractionSer", "airplayd", "AssetCacheLocat", "automationmode-",
+	"PerfPowerTeleme", "PersonalHotspot", "budd", "destinationd", "donotdisturbd", "PhotosFileProvi",
+}
+
+// justSafariDrop: more names to leave out of a diagnostics root for one test boot, comma-separated in
+// JUSTSAFARI_DROP (set for the install and the boot). Every daemon that starts fills
 // pieces of the shared cache, the largest part of the root, but dropping 19 that looked unrelated to
 // browsing at once left Safari without a web view and CheckerBoard on its Diagnostics screen
 // (run 50927932299), so each group is tried before it goes.
@@ -78,7 +85,7 @@ func justSafariKeepFor(root string) []string {
 	drop := justSafariDrop()
 	out := []string{"checkerboardd"}
 	for _, k := range keep {
-		if !slices.Contains(justSafariShellOnly, k) && !slices.Contains(drop, k) {
+		if !slices.Contains(justSafariShellOnly, k) && !slices.Contains(justSafariUnneeded, k) && !slices.Contains(drop, k) {
 			out = append(out, k)
 		}
 	}
