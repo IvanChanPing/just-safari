@@ -92,7 +92,10 @@ def setup():
     check("Start on the welcome page", tap(["Start"], 120))
     shot("device")
     say(f"device page: {[n[0][:80] for n in nodes()]}")
-    check("device page lets the setup go on", tap(["Next"], 30))
+    ok = tap(["Next"], 30)
+    check("device page lets the setup go on", ok)
+    if not ok:
+        return False
     time.sleep(20)  # the GPU's answer
     shot("gpu")
     # The emulator's GPU cannot draw for iOS: the guide's own way past that.
@@ -104,7 +107,10 @@ def setup():
     shot("background")
     check("background page lets the setup go on", tap(["Next"], 30))
     shot("firmware")
-    check("Download button", tap(["Download"], 60, scroll=True))
+    ok = tap(["Download"], 60, scroll=True)
+    check("Download button", ok)
+    if not ok:
+        return False
     tap(["Allow"], 10)  # notifications
     t0 = last = time.time()
     while time.time() - t0 < 1500 and not sh(f"ls {MARK} 2>/dev/null"):
@@ -166,6 +172,12 @@ def main():
     sh("settings put global settings_enable_monitor_phantom_procs false")  # what the guide asks of the user
     sh("logcat -G 16M; logcat -c")
     say(sh("getprop ro.product.cpu.abilist; uname -r; df -h /data; mount | grep ' /data '"))
+    # An arm64 app on the x86_64 emulator reads /system/etc/cpuinfo.arm64.txt as /proc/cpuinfo (ART native_bridge.cc MountCpuinfo).
+    # It has no "atomics", so the guide rightly refuses the processor; the test says it has, to see the pages after that one.
+    cpu, own = "/system/etc/cpuinfo.arm64.txt", "/data/local/tmp/cpuinfo.txt"
+    say("cpuinfo: " + sh(f"ls -lZ {cpu} /system/lib64/arm64/cpuinfo 2>&1; grep -m1 Features {cpu}"))
+    sh(f"sed 's/^Features.*/& atomics/' {cpu} > {own}; chmod 644 {own}; chcon u:object_r:system_file:s0 {own}; mount --bind {own} {cpu}")
+    check("the emulator's cpuinfo has atomics", "atomics" in sh(f"grep -m1 Features {cpu}"))
     before = int(sh("df -k /data | tail -n 1").split()[2])
     sh(f"am start -n {PKG}/dev.idroid.panel.MainActivity")
     time.sleep(8)

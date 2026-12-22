@@ -1,6 +1,10 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUN 50992949419 (8727ca6): 5 of 5 phone installs again without a guest fault, Safari back 2-3 s after the kill, 0 parts fetched after setup;
+  2528-395 = 2133 MiB = 2.24 GB installed, 2492-2504 MiB = 2.61-2.63 GB after a session. (Screenshots of this run not viewed.)
+  Job `app` FAILED AT THE TEST, not the app: the emulator's translated cpuinfo has no "atomics", so the device page rightly refuses. The test now binds a
+  cpuinfo with atomics over /system/etc/cpuinfo.arm64.txt before the app starts. Seen working: APK installs, welcome page, device page, no crash.
 - 2026-12-22 RUN 50988319082 (e55708b, holed files) = 5 of 5 phone installs pass every screen (sheet viewed: lazy-boot-50988319082/sheet-50988319082.png).
   0 guest faults, 0 CheckerBoard crashes, Safari back 2 s after the kill in all 5, 0 parts "NOT fetched", 0 EFAULT notes. f2fs less the empty 395 MiB:
   2072 MiB = 2.17 GB installed, 2493-2501 MiB = 2.61-2.62 GB after a session (was 2.86). The same 487 parts in all 5: now in phone/holes.txt (490 with
