@@ -30,6 +30,7 @@ jobs:
         # CheckerBoard instead of SpringBoard (24B156 launchd.plist), i.e. no Home Screen
         shell: [checkerboard]
         boot: [ours]
+        name: ['']  # an include entry with another name is a boot of its own, not merged into this one
         # (run 50854086408 answered the springboard/upstream questions: apple.com loads under CheckerBoard with ours)
         # lazy=ipsw: slice 3 - no FILE.full at all; every piece comes from `fwprep cachefill`, which prepares it from
         # Apple's IPSW by range (tools/fwprep/cachepiece.go, kernel/lazycache.cpp fetch_from_filler)
@@ -38,7 +39,13 @@ jobs:
           # lazy=phone: ipsw plus the phone install list (docs/phone-keep-files.txt): every other file emptied (sparse,
           # same name and size) by tools/trim-root.py before boot. Pass = Safari loads apple.com; reports real disk use.
           - {lazy: phone, shell: checkerboard, boot: ours}
+          # which daemons can go (JUSTSAFARI_DROP, justsafari.go): all of these at once broke Safari (run 50927932299)
+          - {lazy: on, shell: checkerboard, boot: ours, name: -accounts, drop: "identityservice,nanoregistryd,nanoregistrylau,followupd,manageddeviced"}
+          - {lazy: on, shell: checkerboard, boot: ours, name: -links, drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer"}
+          - {lazy: on, shell: checkerboard, boot: ours, name: -airplay, drop: "airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot"}
+          - {lazy: on, shell: checkerboard, boot: ours, name: -setup, drop: "budd,destinationd,donotdisturbd,PhotosFileProvi"}
     env:
+      JUSTSAFARI_DROP: ${{ matrix.drop }}
       D: ${{ github.workspace }}/work
       IMG: just-safari-idroid
       IPSW_URL: https://updates.cdn-apple.com/2026FallFCS/c88fcdd7-5c0b-4f57-81f3-42fc081327fc/iPhone14,7_27.2.1_24B156_Restore.ipsw
@@ -68,7 +75,7 @@ jobs:
       - name: Install (our fwprep)
         run: |
           set -o pipefail
-          time docker run --rm --platform linux/arm64 -v "$D:/data" --entrypoint sh "$IMG" -c \
+          time docker run --rm --platform linux/arm64 -e JUSTSAFARI_DROP -v "$D:/data" --entrypoint sh "$IMG" -c \
             'fwprep install -local-ipsw -shell ${{ matrix.shell }} -firmware /data/firmware -root /data/root -ikernel /usr/local/bin/ikernel -device iPhone14,7 < /data/firmware/fw.ipsw' \
             2>&1 | grep -v '^progress ' | tail -30 | tee out/install.log
           rm -f "$D/firmware/fw.ipsw"; df -h "$D" | tee -a out/install.log
@@ -140,7 +147,7 @@ jobs:
             sudo touch -a -h -d @0 "$f"
             date +%s > out/t-boot
           fi
-          docker run -d --name idroid --platform linux/arm64 --security-opt seccomp=unconfined \
+          docker run -d --name idroid --platform linux/arm64 -e JUSTSAFARI_DROP --security-opt seccomp=unconfined \
             -p 127.0.0.1:27042:27042 -v "$D:/data" -v "$PWD/guest/idroid-dns:/opt/idroid/guest/idroid-dns:ro" "$BOOTIMG"
           t0=$(date +%s); sb=0; SHELLP=SpringBoard; [ "${{ matrix.shell }}" = checkerboard ] && SHELLP=CheckerBoard
           while [ $(( $(date +%s) - t0 )) -lt $(( ${{ inputs.boot_minutes || 20 }} * 60 )) ]; do
@@ -219,5 +226,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: lazy-boot-${{ matrix.lazy }}-${{ matrix.shell }}-${{ matrix.boot }}
+          name: lazy-boot-${{ matrix.lazy }}-${{ matrix.shell }}-${{ matrix.boot }}${{ matrix.name }}
           path: out/

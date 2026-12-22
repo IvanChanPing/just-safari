@@ -58,30 +58,27 @@ var justSafariShellOnly = []string{
 	"WorldClockWidge",
 }
 
-// justSafariNotBrowsing: keep-list names that ran beside Safari but serve no page: every daemon that
-// starts fills pieces of the shared cache (1773 MiB in run 50925944117, the largest part of the root).
-// In order: AirPlay, the content-cache locator, UI-test automation, Setup, biome's event store, Notes'
-// links, sharing destinations, Do Not Disturb, Settings' follow-ups, iMessage/FaceTime accounts, App
-// Intents, device management, the Apple Watch pairing (two), usage telemetry, Personal Hotspot, the
-// Photos file provider, Spotlight and screenshot text extraction. Location, the camera, media,
-// accounts and passwords stay: pages use them.
-var justSafariNotBrowsing = []string{
-	"airplayd", "AssetCacheLocat", "automationmode-", "budd", "biomed", "contentlinkingd", "destinationd",
-	"donotdisturbd", "followupd", "identityservice", "linkd", "manageddeviced", "nanoregistryd",
-	"nanoregistrylau", "PerfPowerTeleme", "PersonalHotspot", "PhotosFileProvi", "searchd", "STExtractionSer",
+// justSafariDrop: keep-list names to leave out of a diagnostics root for one test boot, comma-separated in
+// JUSTSAFARI_DROP (lazy-boot.yml sets it for the install and the boot). Every daemon that starts fills
+// pieces of the shared cache, the largest part of the root, but dropping 19 that looked unrelated to
+// browsing at once left Safari without a web view and CheckerBoard on its Diagnostics screen
+// (run 50927932299), so each group is tried before it goes.
+func justSafariDrop() []string {
+	return strings.FieldsFunc(os.Getenv("JUSTSAFARI_DROP"), func(r rune) bool { return r == ',' })
 }
 
 // justSafariKeepFor: the keep list for this root: without the Home Screen's names
-// and those no page needs, and with
+// and those a test drops, and with
 // CheckerBoard's daemon, when the root boots in the diagnostics environment.
 func justSafariKeepFor(root string) []string {
 	keep := justSafariKeep()
 	if !justSafariDiagnostics(root) {
 		return keep
 	}
+	drop := justSafariDrop()
 	out := []string{"checkerboardd"}
 	for _, k := range keep {
-		if !slices.Contains(justSafariShellOnly, k) && !slices.Contains(justSafariNotBrowsing, k) {
+		if !slices.Contains(justSafariShellOnly, k) && !slices.Contains(drop, k) {
 			out = append(out, k)
 		}
 	}

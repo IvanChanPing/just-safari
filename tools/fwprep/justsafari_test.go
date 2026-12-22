@@ -122,11 +122,11 @@ func TestCheckerBoardOpensSafariAndStaysOn(t *testing.T) {
 	}
 }
 
-// Every name taken off the list must be on it (a typo would silently keep the daemon), and only a
-// diagnostics root loses them.
+// Every shell-only name must be on the list (a typo would silently keep the daemon); only a diagnostics
+// root loses names, and JUSTSAFARI_DROP takes off only what it names.
 func TestJustSafariKeepForDiagnostics(t *testing.T) {
 	all := justSafariKeep()
-	for _, k := range append(slices.Clone(justSafariShellOnly), justSafariNotBrowsing...) {
+	for _, k := range justSafariShellOnly {
 		if !slices.Contains(all, k) {
 			t.Errorf("%q is not on the keep list", k)
 		}
@@ -142,6 +142,10 @@ func TestJustSafariKeepForDiagnostics(t *testing.T) {
 	if err := os.WriteFile(path, []byte("diagnostics\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if !justSafariHit(justSafariKeepFor(root), "nanoregistryd") {
+		t.Error("nanoregistryd dropped without being asked")
+	}
+	t.Setenv("JUSTSAFARI_DROP", "identityservice,nanoregistryd")
 	keep := justSafariKeepFor(root)
 	if justSafariHit(keep, "com.apple.identityservicesd", "identityservicesd") || justSafariHit(keep, "com.apple.nanoregistryd", "nanoregistryd") {
 		t.Error("identityservicesd or nanoregistryd still kept")

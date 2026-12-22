@@ -1,6 +1,14 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUN 50927932299 (00e25b5) BROKEN in all 3 boots (CI "success" is not a pass): with 19 daemons dropped MobileSafari
+  runs but no WebKit process of Apple's iOS build appears, and CheckerBoard falls back to its "Diagnostics & Repair" screen
+  (ipsw apple-later.png viewed; on boot has the same image). The phone boot is white: CheckerBoard aborts there, "UIKit artwork
+  manager should never be nil" (UIKit_Artwork.bundle not on the phone list) = also the explanation of the CheckerBoard brk
+  0x187eefa30 after Safari's crashes in 50911801116 and 50914761540. Its 3099 MiB does not count.
+  Reverted: nothing is dropped by default; JUSTSAFARI_DROP (env, install + boot) drops names for a test; lazy-boot has four
+  extra lazy=on boots, one per group of the 19. LAST GOOD: 24ae576, 3286 MiB, 4/4. NEXT: which group breaks Safari, and how
+  many MiB of pieces each harmless group saves.
 - 2026-12-21 RUN 50925944117 (24ae576): lazy=phone PASSED (4/4 with the new list) without 198410 empty .lproj folders; root
   after the boot 3286 MiB (cache 1774, kept files + iOS's writes 1312, folders 158, other 41). apple-later.png viewed.
   Now cutting daemons no page needs (justSafariNotBrowsing, justsafari.go): each one that starts fills cache pieces. Kept on
