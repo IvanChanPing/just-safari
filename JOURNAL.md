@@ -1,6 +1,14 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUNS 50947835783 (5535abe) and 50947823437 (a2f50d3 = same without the kernel fix): all jobs "failure" = MY TEST, `docker exec
+  idroid kill` (no such program in the image) ended the step before the logs were saved: no ikernel.log from either run. Screenshots viewed:
+  - KEYBOARD FIXED on the lean list: page menu, address bar, a letter (suggestions), Go (apple.com loads), tab view all work in lean1-3,
+    ipsw and on of 50947835783; lean 2445 MiB = 2.56 GB in 3 of 3.
+  - SHARE OPENS NOTHING, in full boots as well (menu closes, no sheet, no new process): not the list; CheckerBoard may not host the sheet
+    (hypothesis). OPEN.
+  - -slow boots: still a blank Safari when the taps began, with and without the fix: the before/after test says NOTHING yet.
+  Test changed: sh's kill, logs saved by an EXIT trap, waits (600 s) for Safari's first screen, else dumps guest stacks. Rerun both.
 - 2026-12-22 RUN 50944784242 (a3a1cec) = THE LEAN LIST WAS BROKEN FOR THE KEYBOARD, and an old crash is explained:
   1) lean1 + lean3: tapping the address bar killed Safari: "The UIKit artwork manager should never be nil ... UIKit_Artwork.bundle
      missing" (UIKitCore.framework/Artwork.bundle/Assets.car was emptied; TextInputUI KBLayouts_*.dat too). ipsw/on: menu and keyboard fine.

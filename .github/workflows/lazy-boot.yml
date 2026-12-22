@@ -119,6 +119,8 @@ jobs:
           sudo grep -E '	kept	|	core	' "$D/root/System/Library/xpc/.launchd.justsafari" | cut -f3,4 > out/launchd-kept.txt || true
       - name: Boot iOS, open Safari, load apple.com
         run: |
+          # the logs are saved however this step ends (runs 50947835783 and 50947823437 lost them to a failed command)
+          trap 'docker logs idroid > out/ikernel.log 2>&1 || true; docker logs filler > out/filler.log 2>&1 || true' EXIT
           P="python3 tools/panel.py"
           snap() { docker exec idroid sh -c 'for p in /proc/[0-9]*; do c=$(cat $p/comm 2>/dev/null) && echo "$c"; done' 2>/dev/null | sort | uniq -c | sort -rn > "out/ps-$1.txt" || true; echo "$1: $(wc -l < out/ps-$1.txt) process names" | tee -a out/timeline.txt; }
           md5() { md5sum < "$1" 2>/dev/null | cut -c1-32; }
@@ -183,6 +185,14 @@ jobs:
             fi
             echo "done waiting for MobileSafari at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
             settle safari 180; snap safari
+            # Safari's process is there long before its first screen when pieces come slowly; a blank screen is a 64 KB PNG, the emptiest Start Page seen 200+ KB
+            bs=$(date +%s); while timeout 20 $P shot "$RUNNER_TEMP/b.png" >/dev/null 2>&1; [ "$(stat -c %s "$RUNNER_TEMP/b.png" 2>/dev/null || echo 0)" -lt 110000 ]; do
+              if [ $(( $(date +%s) - bs )) -ge 600 ]; then
+                echo "Safari still blank after 600 s" | tee -a out/timeline.txt
+                docker exec idroid sh -c 'for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in MobileSafari|com.apple.WebKi|CheckerBoard) echo "$(cat $p/comm) ${p#/proc/}"; kill -SEGV ${p#/proc/};; esac; done' 2>&1 | tee out/hung.txt; sleep 3; break
+              fi
+              sleep 3; done
+            echo "Safari drew something $(( $(date +%s) - bs )) s later, at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
             settle safari-icons 30   # the Start Page's favicons load after it appears; a tap before that was lost (run 50877908573)
             tap 0.133 0.604 "Apple favorite"
             settle apple 120; snap apple; settle apple-later 90; snap apple-later
@@ -200,7 +210,7 @@ jobs:
             tap 0.850 0.937 "tabs"; settle ui-tabs 40; snap ui-tabs
             # Safari dies (as in a crash): CheckerBoard must open it again (cbExitOurs, justsafari.go), not its Diagnostics screen
             spid() { docker exec idroid sh -c 'for p in /proc/[0-9]*; do [ "$(cat $p/comm 2>/dev/null)" = MobileSafari ] && echo ${p#/proc/}; done' 2>/dev/null | head -1; }
-            old=$(spid); docker exec idroid kill -KILL "$old"; ks=$(date +%s); new=""
+            old=$(spid); docker exec idroid sh -c "kill -KILL $old" || true; ks=$(date +%s); new=""
             until [ -n "$new" ] && [ "$new" != "$old" ]; do [ $(( $(date +%s) - ks )) -ge 120 ] && break; sleep 2; new=$(spid); done
             echo "killed MobileSafari $old; new MobileSafari: ${new:-NONE} after $(( $(date +%s) - ks )) s" | tee -a out/timeline.txt
             settle relaunch 90; snap relaunch
