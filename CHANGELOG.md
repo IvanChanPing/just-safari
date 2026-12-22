@@ -42,3 +42,6 @@
 - fwprep `install -remote-ipsw URL -phone`: the system Safari needs in about 2.5 GB, read in place from Apple's IPSW; the rest are placeholders ikernel
   fetches from `fwprep cachefill` when iOS opens or runs them. 14 daemons Safari does without are no longer started.
 - lazy-boot.yml: lazy=install boots that install from an f2fs disk.
+- Phone install: neighbouring cache pieces merged; other apps' files stay empty; four large files (emoji font, symbols, ICU data) fetched in parts.
+- ikernel: thread_suspend waits 10 s; crash messages no longer fetch the whole cache.
+- App: filler process beside iOS, setup passes -phone and asks for 2.9 GB, splash ends when Safari runs, our ikernel in the APK (CI artifact only).

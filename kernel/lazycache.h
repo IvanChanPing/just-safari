@@ -57,6 +57,26 @@ bool filled(uint64_t addr, uint64_t len);
 bool file(const char* host_path, bool run);
 // host_path is about to be opened with O_TRUNC: its contents will be the guest's own.
 void file_replaced(const char* host_path);
+// Holed files: large files iOS reads a small part of (tools/fwprep/phone/holes.txt: the emoji font, the symbols' images).
+// Each is one sparse file of its real size; an extended attribute has a bit for each 128 KiB that is there. The rest is
+// fetched before a read of it, and is PROT_NONE where the file is mapped until it is touched. The list is
+// /System/Library/Caches/idroid/holes, a line for each: "<volume> <inode> <size> <path in the root>".
+void load_holes(const char* list_host_path, const char* root);
+// The guest is about to read len bytes at off (-1: at the descriptor's position) of fd. False: they cannot be had.
+bool before_read(int fd, int64_t off, uint64_t len);
+// The guest mapped [addr, addr + len) from fd at off with prot: protects what is not there yet (or fetches it, for a
+// mapping it may write or run). False: it cannot be had.
+bool mapped(int fd, uint64_t addr, uint64_t len, uint64_t off, int prot);
+// SIGSEGV at addr: true when it was such a part and the access can go again.
+bool on_hole_fault(uint64_t addr);
+// Fetches and opens the parts under [addr, addr + len): before the guest changes its protection or maps it a second time.
+void open_holes(uint64_t addr, uint64_t len);
+// [addr, addr + len) is unmapped or mapped anew.
+void forget(uint64_t addr, uint64_t len);
+// A new program takes this process's memory: no holed file is mapped any more.
+void forget_all();
+// All of host_path is needed (a copy of the file).
+bool whole(const char* host_path);
 // A host syscall failed with EFAULT.
 void note_efault();
 

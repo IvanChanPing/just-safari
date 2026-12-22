@@ -820,6 +820,8 @@ const char* shared_cache_dir() {
 
 void map_shared_cache(const char* guest_dir) {
   lazycache::reset();
+  if (char holes[path::kMax]; path::resolve("/System/Library/Caches/idroid/holes", true, holes) == 0)
+    lazycache::load_holes(holes, path::root());
   g_nknown = 0;
   g_cache = SharedCache{};
   g_nwr_files = 0;
@@ -956,6 +958,7 @@ bool is_pacga_branch(uint64_t site, uint32_t insn) {
 void reset_and_map_shared_cache(const char* guest_dir) {
   // One thread now: a lock another thread held at fork is no one's.
   g_pacga_lock.clear();
+  lazycache::forget_all();
   if (g_cache_ready && g_cache_metal == needs_metal() && g_cache_cpu_apps == needs_cpu_apps() &&
       !vm::ro_cache_dirty() && strcmp(guest_dir, g_cache_dir) == 0) {
     vm::reset_keeping(g_ro_ranges, g_nro_ranges);

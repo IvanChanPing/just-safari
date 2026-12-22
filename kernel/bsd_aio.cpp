@@ -23,6 +23,7 @@
 #include <span>
 
 #include "darwin.h"
+#include "lazycache.h"
 #include "shm.h"
 #include "gen/trap_names.inc"
 
@@ -199,6 +200,11 @@ int execute_validated(uint64_t uaiocbp, const DarwinAiocb& cb, Kind kind, const 
     errno = EFAULT;
   } else if (kind == Kind::kRead) {
     do {
+      if (!lazycache::before_read(cb.fildes, static_cast<int64_t>(cb.offset), nbytes)) {
+        errno = EIO;
+        r = -1;
+        break;
+      }
       r = pread(cb.fildes, reinterpret_cast<void*>(cb.buf), nbytes, static_cast<off_t>(cb.offset));
       if (r < 0 && errno == EFAULT && ops.prepare_write && ops.prepare_write(cb.buf, nbytes)) {
         r = pread(cb.fildes, reinterpret_cast<void*>(cb.buf), nbytes, static_cast<off_t>(cb.offset));

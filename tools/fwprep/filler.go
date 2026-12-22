@@ -6,6 +6,7 @@ package main
 // (kernel/lazycache.cpp) asks over the unix socket lazyfill.sock beside the shared cache's files:
 //
 //	fill NAME OFF LEN   bytes [OFF, OFF+LEN) of the prepared cache file NAME (preparePiece)
+//	part VOL INODE OFF LEN  a part of a file, as Apple ships it
 //	file VOL INODE      a whole file of a volume (s: System, c: OS cryptex, a: App cryptex), as Apple ships it
 //
 // answered "ok LEN\n" and the bytes, or "err WHY\n". `fwprep cachefill` serves it beside a running iOS; the phone
@@ -122,6 +123,22 @@ func (f *filler) inode(vol string, id uint64) (*apfs.File, error) {
 		return nil, err
 	}
 	return r.OpenFileID(id)
+}
+
+// part is bytes [off, off+n) of a volume's file.
+func (f *filler) part(vol string, id, off, n uint64) ([]byte, error) {
+	file, err := f.inode(vol, id)
+	if err != nil {
+		return nil, err
+	}
+	if size := uint64(file.Size); n == 0 || n > 64<<20 || off >= size || n > size-off {
+		return nil, fmt.Errorf("out of range (size %d)", size)
+	}
+	b := make([]byte, n)
+	if got, err := file.ReadAt(b, int64(off)); uint64(got) != n {
+		return nil, fmt.Errorf("read %d bytes: %w", got, err)
+	}
+	return b, nil
 }
 
 // rawCache opens a cache file of the OS cryptex. mu is held.
@@ -271,6 +288,23 @@ func (f *filler) answer(c net.Conn, start time.Time) {
 	}
 	if f.slowEvery > 0 && f.asked.Add(1)%f.slowEvery == 0 {
 		time.Sleep(f.slowFor)
+	}
+	if rest, ok := strings.CutPrefix(line, "part "); ok {
+		var vol string
+		var id, off, n uint64
+		if _, err := fmt.Sscanf(rest, "%s %d %d %d", &vol, &id, &off, &n); err != nil {
+			fail(fmt.Errorf("bad request: %w", err))
+			return
+		}
+		b, err := f.part(vol, id, off, n)
+		if err != nil {
+			fail(err)
+			return
+		}
+		fmt.Fprintf(c, "ok %d\n", n)
+		_, err = c.Write(b)
+		fmt.Fprintf(os.Stderr, "cachefill: part %s %d %d+%d in %d ms (%v)\n", vol, id, off, n, time.Since(t0).Milliseconds(), err)
+		return
 	}
 	if rest, ok := strings.CutPrefix(line, "file "); ok {
 		var vol string

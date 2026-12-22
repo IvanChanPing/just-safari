@@ -1229,6 +1229,10 @@ Sys do_mmap(const uint64_t* a) {
     if (!(flags & d::MAP_FIXED_)) vm::release(addr, len);
     return Sys::fail(d::err(e));
   }
+  if (!anon && off >= 0 && !lazycache::mapped(fd, addr, len, static_cast<uint64_t>(off), prot)) {
+    vm::release(addr, len);
+    return Sys::fail(d::EIO_);
+  }
   if (code) {
     if (meta.is_reg && meta.size > off) {
       uint64_t in_file = static_cast<uint64_t>(meta.size - off);
@@ -2752,6 +2756,7 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
     case B_read: case B_read_nocancel: {
       const int fd = static_cast<int>(a[0]);
       threads::BlockingGuard bg(threads::fd_may_block(fd));
+      if (!lazycache::before_read(fd, -1, a[2])) return Sys::fail(d::EIO_);
       ssize_t r = read(fd, gp<void>(a[1]), a[2]);
       if (r < 0 && errno == EFAULT && memobj::prepare_write(a[1], a[2]))
         r = read(fd, gp<void>(a[1]), a[2]);
@@ -2795,6 +2800,8 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
       return transfer(fd, true, host(r));
     }
     case B_pread: case B_pread_nocancel: {
+      if (static_cast<int64_t>(a[3]) >= 0 && !lazycache::before_read(static_cast<int>(a[0]), static_cast<int64_t>(a[3]), a[2]))
+        return Sys::fail(d::EIO_);
       ssize_t r = pread(static_cast<int>(a[0]), gp<void>(a[1]), a[2], static_cast<off_t>(a[3]));
       if (r < 0 && errno == EFAULT && memobj::prepare_write(a[1], a[2]))
         r = pread(static_cast<int>(a[0]), gp<void>(a[1]), a[2], static_cast<off_t>(a[3]));
@@ -2803,6 +2810,9 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
     case B_pwrite: case B_pwrite_nocancel:
       return transfer(a[0], true, host(pwrite(static_cast<int>(a[0]), gp<void>(a[1]), a[2], static_cast<off_t>(a[3]))));
     case B_preadv: case B_preadv_nocancel:
+      // The vectors' lengths are the guest's to read: the rest of the file is as good (holed files are few).
+      if (static_cast<int64_t>(a[3]) >= 0 && !lazycache::before_read(static_cast<int>(a[0]), static_cast<int64_t>(a[3]), 1ull << 40))
+        return Sys::fail(d::EIO_);
       return transfer(a[0], false, host(preadv(static_cast<int>(a[0]), gp<iovec>(a[1]), static_cast<int>(a[2]), static_cast<off_t>(a[3]))));
     case B_pwritev: case B_pwritev_nocancel:
       return transfer(a[0], true, host(pwritev(static_cast<int>(a[0]), gp<iovec>(a[1]), static_cast<int>(a[2]), static_cast<off_t>(a[3]))));
@@ -2814,6 +2824,7 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
       threads::BlockingGuard bg(threads::fd_may_block(fd));
       auto* iov = gp<iovec>(a[1]);
       int cnt = static_cast<int>(a[2]);
+      if (!lazycache::before_read(fd, -1, 1ull << 40)) return Sys::fail(d::EIO_);
       ssize_t r = readv(fd, iov, cnt);
       if (r < 0 && errno == EFAULT && cnt > 0 && cnt <= 1024) {
         bool hit = false;

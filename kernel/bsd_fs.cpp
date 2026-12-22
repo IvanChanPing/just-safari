@@ -406,7 +406,7 @@ int clone_entry(char* src, char* dst, bool own, CloneScratch& scratch, int depth
       if (errno != EPERM) return d::err(errno);
     }
   } else if (S_ISREG(st.st_mode)) {
-    if (!lazycache::file(src, false)) return d::EIO_;
+    if (!lazycache::file(src, false) || !lazycache::whole(src)) return d::EIO_;
     int in = open(src, O_RDONLY | O_CLOEXEC);
     if (in < 0) return d::err(errno);
     if (!depth && download::importing(g_exe_path, src)) {

@@ -12,6 +12,8 @@ package main
 //     phone/minus-*.txt and the other apps' bundles, runs it: iOS opens those at every boot (LaunchServices) or with the
 //     share sheet and does without what is in them.
 //   - Other folders are not made, nor .lproj folders of languages the phone does not use.
+//   - phone/holes.txt's files are sparse files with only the parts fetched that iOS was seen to read; ikernel fetches the others
+//     when they are read (kernel/lazycache.h, holed files).
 //   - The shared cache is lazy (kernel/lazycache.h): placeholders and pieces of 128 KiB, of which phone/pieces.txt's are
 //     fetched now and the rest when touched. Up to 4 neighbours of one kind are one piece (pieceOrders): a phone's file
 //     system spends 4 KiB on each file, and Android allows a process 65530 mappings.
@@ -23,6 +25,7 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -36,6 +39,7 @@ import (
 
 	apfs "github.com/blacktop/go-apfs"
 	"github.com/blacktop/go-apfs/types"
+	"golang.org/x/sys/unix"
 )
 
 var (
@@ -49,6 +53,8 @@ var (
 	phoneUnreadText string
 	//go:embed phone/folders.txt
 	phoneFoldersText string
+	//go:embed phone/holes.txt
+	phoneHolesText string
 	//go:embed phone/pieces.txt
 	phonePiecesText string
 )
@@ -64,7 +70,8 @@ func textLines(text string) []string {
 }
 
 type phoneList struct {
-	files   map[string]bool // places in the root
+	holes   map[string][]pieceRun // parts of 128 KiB to fetch now
+	files   map[string]bool       // places in the root
 	minus   map[string]bool
 	parents map[string]bool // every folder above one of files
 	folders map[string]bool
@@ -72,7 +79,7 @@ type phoneList struct {
 }
 
 func newPhoneList(languages []string) *phoneList {
-	l := &phoneList{map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{"Base": true, "English": true, "en": true}}
+	l := &phoneList{map[string][]pieceRun{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{"Base": true, "English": true, "en": true}}
 	for _, f := range textLines(phoneKeepText) {
 		l.files[f] = true
 	}
@@ -87,6 +94,10 @@ func newPhoneList(languages []string) *phoneList {
 	}
 	for f := range l.files {
 		above(f)
+	}
+	for _, line := range textLines(phoneHolesText) {
+		path, runs, _ := strings.Cut(line, "\t")
+		l.holes[path] = parseRuns(path, runs)
 	}
 	for _, f := range textLines(phoneUnreadText) { // iOS looks for a framework by its folder, whether or not it reads a file in it
 		above(f)
@@ -162,6 +173,9 @@ func (l *phoneList) options(vol string) extractOptions {
 			})
 		},
 		lazy: func(rel string) string {
+			if _, ok := l.holes[l.place(vol, rel)]; ok {
+				return "h " + vol
+			}
 			if l.contents(vol, rel) {
 				return ""
 			}
@@ -423,6 +437,73 @@ func (f *filler) prefillRun(dir string, r pieceRun) error {
 	return nil
 }
 
+// parseRuns is "0-5,7" as runs; a malformed one is left out (TestPhoneLists sees it).
+func parseRuns(name, list string) []pieceRun {
+	var out []pieceRun
+	for _, r := range strings.Split(list, ",") {
+		if m := pieceRunText.FindStringSubmatch(r); m != nil {
+			a, _ := strconv.ParseUint(m[1], 10, 32)
+			b := a
+			if m[2] != "" {
+				b, _ = strconv.ParseUint(m[2], 10, 32)
+			}
+			out = append(out, pieceRun{name, a, b})
+		}
+	}
+	return out
+}
+
+// haveAttr has a bit for each 128 KiB of a holed file that is there (kernel/lazycache.cpp kHaveAttr).
+const haveAttr = "user.idroid.have"
+
+// makeHoles fetches the listed parts of the holed files and writes the list ikernel knows them by.
+func makeHoles(f *filler, l *phoneList, root string) error {
+	var list strings.Builder
+	paths := make([]string, 0, len(l.holes))
+	for p := range l.holes {
+		paths = append(paths, p)
+	}
+	slices.Sort(paths)
+	for _, p := range paths {
+		f.mu.Lock()
+		vol, err := f.volume("s") // all are the System volume's
+		var e apfs.Entry
+		if err == nil {
+			e, err = vol.Lookup(p)
+		}
+		f.mu.Unlock()
+		if err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+		path := filepath.Join(root, p)
+		st, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		size := uint64(st.Size())
+		have := make([]byte, ((size+phonePiece-1)/phonePiece+7)/8)
+		out, err := os.OpenFile(path, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		for _, r := range l.holes[p] {
+			for i := r.from; i <= r.to && i*phonePiece < size && err == nil; i++ {
+				var b []byte
+				if b, err = f.part("s", e.ID, i*phonePiece, min(phonePiece, size-i*phonePiece)); err == nil {
+					_, err = out.WriteAt(b, int64(i*phonePiece))
+					have[i/8] |= 1 << (i % 8)
+				}
+			}
+		}
+		err = errors.Join(err, out.Sync(), unix.Fsetxattr(int(out.Fd()), haveAttr, have, 0), out.Close())
+		if err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+		fmt.Fprintf(&list, "s %d %d %s\n", e.ID, size, p)
+	}
+	return writeFileAtomic(filepath.Join(root, filepath.Dir(phoneInstallMark), "holes"), []byte(list.String()))
+}
+
 func installPhone(url, firmware, root, ikernel, shell string, languages []string) error {
 	fw := firmwares[phoneDevice]
 	if err := os.RemoveAll(root); err != nil {
@@ -487,6 +568,9 @@ func installPhone(url, firmware, root, ikernel, shell string, languages []string
 	idroid := filepath.Join(root, filepath.Dir(phoneInstallMark))
 	if err := os.MkdirAll(idroid, 0o755); err != nil {
 		return err
+	}
+	if err := makeHoles(f, list, root); err != nil {
+		return fmt.Errorf("holed files: %w", err)
 	}
 	// `fwprep job` would otherwise look for code to patch in the placeholders.
 	if err := writeFileAtomic(filepath.Join(idroid, "cache-patches.version"), []byte(phoneCachePatchVersion)); err != nil {

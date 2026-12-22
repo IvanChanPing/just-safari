@@ -1,0 +1,6 @@
+# large files of which iOS reads a part (run 50547577873: 0.3 of 139 MB, 45 of 110, 11 of 19, 9 of 36): path, then a tab and the
+# 128 KiB parts fetched during setup ("lazycache: part NAME N" in ikernel.log says which were read)
+System/Library/Fonts/CoreAddition/AppleColorEmoji-160px.ttc
+System/Library/PrivateFrameworks/SFSymbols.framework/CoreGlyphs.bundle/Assets.car
+System/Library/PrivateFrameworks/SFSymbols.framework/CoreGlyphsPrivate.bundle/Assets.car
+usr/share/icu/icudt78l.dat	0-1,275

@@ -30,6 +30,20 @@ func TestPhoneLists(t *testing.T) {
 		}
 	}
 	l := newPhoneList([]string{"zh-Hans-CN"})
+	if len(l.holes) == 0 {
+		t.Error("no holed files")
+	}
+	for p := range l.holes {
+		if !l.files[p] {
+			t.Errorf("holed file %s is not on the keep list", p)
+		}
+		if got := l.options("s").lazy(p); got != "h s" {
+			t.Errorf("holed file %s: %q", p, got)
+		}
+	}
+	if r := parseRuns("x", "0-5,7"); len(r) != 2 || r[0].to != 5 || r[1].from != 7 {
+		t.Errorf("runs %+v", r)
+	}
 	for _, c := range []struct {
 		vol, rel          string
 		folder            bool // rel is a folder, wanted or not

@@ -1,6 +1,13 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 HOLED FILES WRITTEN, NOT BOOTED YET: AppleColorEmoji-160px.ttc, CoreGlyphs and CoreGlyphsPrivate Assets.car, icudt78l.dat (phone/holes.txt) are
+  sparse files; user.idroid.have has a bit for each 128 KiB that is there. ikernel fetches a part before read/pread/readv/preadv/aio, keeps missing
+  parts PROT_NONE where the file is mapped read-only (SIGSEGV -> lazycache::on_hole_fault), fetches all of it for writable maps and copies, forgets on
+  unmap/exec, opens before mprotect/remap. Known limit: a guest system call given a pointer into a missing part gets EFAULT ("EFAULT notes" counts them).
+  VERIFIED on the box with a real install: root 1906 MiB (ext4 du, was 2190), filler's `part` answers equal Apple's file, past the end refused.
+  Basis: run 50547577873, a browsing session used 0.3 of 139 MB, 45 of 110, 11 of 19, 9 of 36.
+  NEXT: read the run; put the parts it fetched into phone/holes.txt so that they come during setup.
 - 2026-12-22 RUN 50983921539 (da33547): 5 of 5 phone installs pass every screen the test visits (screenshots viewed), one of them (-5apk) with the static Android
   ikernel out of this branch's APK. 0 guest faults, 0 failed suspends, no sweep. 2363 MiB = 2.48 GB installed, 2712-2729 MiB = 2.84-2.86 GB after a session.
   CheckerBoard's known crash after I kill Safari came once (-5apk): Safari back after 54 s (114 s before log_crash_messages skipped empty pieces), nothing

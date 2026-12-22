@@ -213,9 +213,16 @@ type extractOptions struct {
 	quarantine []byte
 	// lazy: "" for a file to unpack, else the volume's letter: the file is made with its size and mode but no contents,
 	// and marked with where they are (lazyAttr) for ikernel to fetch when it is first opened (kernel/lazycache.h file),
-	// or with "x " before the letter only when it is first run. With it, files are also unpacked in the order of their
+	// or with "x " before the letter only when it is first run; "h" makes a sparse file without a mark (phoneinstall.go holes). With it, files are also unpacked in the order of their
 	// inodes, near the order they lie in the image: a remote image is then read about once.
 	lazy func(rel string) string
+}
+
+func setLazyMark(f *os.File, mark string) error {
+	if strings.HasPrefix(mark, "h ") {
+		return nil
+	}
+	return unix.Fsetxattr(int(f.Fd()), lazyAttr, []byte(mark), 0)
 }
 
 // lazyAttr's value is "[x ]<volume letter> <inode in Apple's image>".
@@ -503,7 +510,7 @@ func (e *extractor) file(r volumeReader, buf []byte, id uint64, path, lazy strin
 	}
 	size := f.Size
 	if lazy != "" && size > 0 {
-		if err := errors.Join(out.Truncate(size), unix.Fsetxattr(int(out.Fd()), lazyAttr, []byte(lazy), 0)); err != nil {
+		if err := errors.Join(out.Truncate(size), setLazyMark(out, lazy)); err != nil {
 			out.Close()
 			return fmt.Errorf("placeholder: %w", err)
 		}

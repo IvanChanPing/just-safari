@@ -1822,6 +1822,7 @@ void forget_region(uint64_t addr, uint64_t len) { g_regions.forget(addr, addr + 
 
 void on_unmap(uint64_t addr, uint64_t len) {
   if (!len) return;
+  lazycache::forget(addr, len);
   bump_maps_gen(addr, addr + len);
   g_regions.forget(addr, addr + len);
   isa_compat::forget(addr, len);
@@ -1899,6 +1900,8 @@ void on_unmap(uint64_t addr, uint64_t len) {
 
 void on_protect(uint64_t addr, uint64_t len, int new_prot) {
   if (!len) return;
+  lazycache::open_holes(addr, len);  // the new protection must not show a hole of a holed file
+  lazycache::forget(addr, len);
   bump_maps_gen();
   g_regions.forget(addr, addr + len);  // (the host may yet refuse it: its map answers from now on)
   // write_code restores RX. Stop rewriting as soon as a mapping requests
@@ -2660,6 +2663,7 @@ int validate_remap_range_and_prot(uint64_t size, uint64_t src, bool copy, bool p
   uint64_t start = vm::round_down(src);
   uint64_t len = vm::round_up(size + off_in_page);
   if (!vm::range_in_guest(start, len)) return 1;
+  lazycache::open_holes(start, len);
   int req_cur = 0, req_max = 0;
   if (prot_inout) {
     req_cur = *cur;

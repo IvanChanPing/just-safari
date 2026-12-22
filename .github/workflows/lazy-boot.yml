@@ -328,6 +328,7 @@ jobs:
           if [ "${{ matrix.lazy }}" = ipsw ] || [ "${{ matrix.lazy }}" = phone ] || [ "${{ matrix.lazy }}" = install ]; then
             { echo "filler: $(grep -cE "[+](262144|131072) in" out/filler.log 2>/dev/null) pieces served"; grep -E 'cachefill: [0-9]+ pieces' out/filler.log | tail -1
               grep -m 10 -E 'cachefill: .*(err|bad|write)' out/filler.log || true; grep -m 10 'lazycache: filler' out/ikernel.log || true
+              echo "parts of holed files fetched: $(grep -ac 'lazycache: part ' out/ikernel.log)"; grep -ao 'lazycache: part [^ ]*' out/ikernel.log | sort | uniq -c
               echo "files fetched when opened or run: $(grep -ac 'lazycache: file .*)$' out/ikernel.log)"; grep -a 'lazycache: file ' out/ikernel.log | sed 's/.*lazycache: file //' | cut -c1-200 | head -60
               if [ "${{ matrix.lazy }}" = install ]; then sync; echo "f2fs used after the boot: $(df --output=used -BM "$D" | tail -1)"; cat out/f2fs.txt; { echo "== after the boot"; sudo du -xm --max-depth=5 "$D" | awk '$1>=8' | sort -rn; sudo ls -las "$D" "$D/disks" "$D/firmware"; sudo ls -lS "$D/.ikernel-shm" | head -40; sudo ls "$D/.ikernel-shm" | sed "s/[0-9].*//" | sort | uniq -c; } >> out/du.txt; fi
               echo "cache dir on disk: $(sudo du -sh "$D/root/$CACHE" | cut -f1)"; cat out/trim-root.txt 2>/dev/null

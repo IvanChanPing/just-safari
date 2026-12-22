@@ -10,6 +10,7 @@
 #include "lazycache.h"
 
 #include <fcntl.h>
+#include <sched.h>
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
@@ -29,6 +30,7 @@
 
 #include "fileport.h"
 #include "log.h"
+#include "vm.h"
 
 namespace idroid::lazycache {
 namespace {
@@ -444,20 +446,12 @@ bool map(const char* host_path, uint64_t addr, uint64_t size, uint64_t file_off,
   return true;
 }
 
-bool on_fault(uint64_t addr, uint64_t pc) {
-  const int r = find_range(addr);
-  if (r < 0) return false;
-  const Range& rg = g_ranges[r];
-  const uint64_t n = (rg.file_off + (addr - rg.lo)) / g_files[rg.file].piece;
-  const int rc = fill(rg.file, n, pc);
-  if (rc == 1) return true;
-  if (rc < 0) return false;
-  // Full already: another thread filled it after this one faulted. Go again, but a fault that
-  // keeps coming back to the same thread on a full piece is not one of ours (past the cache
-  // file's own end). Counted per thread: many threads can wait for one piece at one address,
-  // and each of them comes here once (cloudd and trustd were ended by a count they shared).
-  // (Plain atomics, not thread_local: in guest code TPIDR_EL0 is ikernel's, not libc's.) Two
-  // threads on one slot only restart each other's count.
+// Whether this thread has now faulted at addr more than 3 times in a row. A fault on something that is there already is
+// another thread's work seen late, once or twice; one that keeps coming back is not ours to serve. Counted per thread: many
+// threads can wait for one piece at one address, and each of them comes here once (cloudd and trustd were ended by a count
+// they shared). (Plain atomics, not thread_local: in guest code TPIDR_EL0 is ikernel's, not libc's.) Two threads on one slot
+// only restart each other's count.
+static bool fault_repeats(uint64_t addr) {
   struct Again {
     std::atomic<int> tid{0};
     std::atomic<uint64_t> addr{0};
@@ -470,13 +464,288 @@ bool on_fault(uint64_t addr, uint64_t pc) {
   const int k = (a.addr.exchange(addr, std::memory_order_relaxed) == addr && same)
                     ? a.n.fetch_add(1, std::memory_order_relaxed) + 1
                     : (a.n.store(0, std::memory_order_relaxed), 0);
-  if (k < 3) return true;
+  return k >= 3;
+}
+
+bool on_fault(uint64_t addr, uint64_t pc) {
+  const int r = find_range(addr);
+  if (r < 0) return false;
+  const Range& rg = g_ranges[r];
+  const uint64_t n = (rg.file_off + (addr - rg.lo)) / g_files[rg.file].piece;
+  const int rc = fill(rg.file, n, pc);
+  if (rc == 1) return true;
+  if (rc < 0) return false;
+  // Full already: another thread filled it after this one faulted. Go again, unless it keeps coming back (past the cache
+  // file's own end).
+  if (!fault_repeats(addr)) return true;
   logf("lazycache: SIGBUS at %#llx (pc %#llx) in %s piece %llu, which is full", static_cast<unsigned long long>(addr),
        static_cast<unsigned long long>(pc), base_name(g_files[rg.file].path), static_cast<unsigned long long>(n));
   return false;
 }
 
+// ---- holed files (lazycache.h) ----
+
+namespace {
+
+constexpr char kHaveAttr[] = "user.idroid.have";  // a bit for each kHole bytes that are there
+constexpr uint64_t kHole = 128 << 10;
+constexpr int kMaxHoles = 8, kMaxHoleMaps = 64;
+constexpr uint64_t kMaxHoleBits = 4096;  // files of up to 512 MiB
+
+struct Hole {
+  char path[512];
+  char mark[40];  // "<volume> <inode>"
+  uint64_t size;
+  dev_t dev;
+  ino_t ino;
+  std::atomic<uint8_t> have[kMaxHoleBits / 8];  // what this process has seen there
+};
+struct HoleMap {
+  uint64_t lo, hi, off;
+  int hole;
+};
+Hole g_holes[kMaxHoles];
+int g_nholes;
+HoleMap g_hole_maps[kMaxHoleMaps];
+std::atomic<int> g_nhole_maps{0};
+// Guards g_hole_maps. Never held across a fetch, a fault or a wait.
+std::atomic_flag g_hole_lock = ATOMIC_FLAG_INIT;
+struct HoleGuard {
+  HoleGuard() { while (g_hole_lock.test_and_set(std::memory_order_acquire)) sched_yield(); }
+  ~HoleGuard() { g_hole_lock.clear(std::memory_order_release); }
+};
+
+bool hole_has(const Hole& h, uint64_t n) { return h.have[n / 8].load(std::memory_order_acquire) >> (n % 8) & 1; }
+
+// Reads the file's bits into this process's. The attribute only ever gains bits.
+void hole_refresh(Hole& h, int fd) {
+  uint8_t bits[kMaxHoleBits / 8];
+  const ssize_t n = fd >= 0 ? fgetxattr(fd, kHaveAttr, bits, sizeof bits) : getxattr(h.path, kHaveAttr, bits, sizeof bits);
+  for (ssize_t i = 0; i < n; ++i)
+    if (bits[i]) h.have[i].fetch_or(bits[i], std::memory_order_acq_rel);
+}
+
+bool hole_fill(Hole& h, uint64_t n) {
+  if (hole_has(h, n)) return true;
+  const int fd = open_private(h.path, O_RDWR);
+  if (fd < 0) {
+    logf("lazycache: cannot open %s: %s", h.path, strerror(errno));
+    return false;
+  }
+  while (flock(fd, LOCK_EX) != 0 && errno == EINTR) {
+  }
+  hole_refresh(h, fd);  // another process may have fetched it meanwhile
+  bool ok = hole_has(h, n);
+  if (!ok) {
+    struct stat st;
+    const bool dated = fstat(fd, &st) == 0;
+    const uint64_t at = n * kHole, len = h.size - at < kHole ? h.size - at : kHole;
+    char request[128];
+    snprintf(request, sizeof request, "part %s %llu %llu\n", h.mark, static_cast<unsigned long long>(at),
+             static_cast<unsigned long long>(len));
+    ok = fetch_from_filler(request, len, fd, at);
+    if (ok) {
+      if (dated) {
+        const timespec times[2] = {st.st_atim, st.st_mtim};
+        futimens(fd, times);
+      }
+      // On disk before the bit is: a phone that dies in between must not take a hole for the file's bytes.
+      uint8_t bits[kMaxHoleBits / 8] = {};
+      const ssize_t had = fgetxattr(fd, kHaveAttr, bits, sizeof bits);
+      bits[n / 8] = static_cast<uint8_t>(bits[n / 8] | 1u << (n % 8));
+      const size_t want = static_cast<size_t>((h.size + kHole - 1) / kHole + 7) / 8;
+      ok = fdatasync(fd) == 0 && had <= static_cast<ssize_t>(want) && fsetxattr(fd, kHaveAttr, bits, want, 0) == 0;
+      if (ok) h.have[n / 8].fetch_or(static_cast<uint8_t>(1u << (n % 8)), std::memory_order_acq_rel);
+    }
+    logf("lazycache: part %s %llu%s", base_name(h.path), static_cast<unsigned long long>(n), ok ? "" : ": NOT fetched");
+  }
+  flock(fd, LOCK_UN);
+  close(fd);
+  return ok;
+}
+
+bool hole_fill_range(Hole& h, uint64_t off, uint64_t len) {
+  if (off >= h.size || !len) return true;
+  const uint64_t end = len > h.size - off ? h.size : off + len;
+  bool ok = true;
+  for (uint64_t n = off / kHole; n <= (end - 1) / kHole; ++n) ok = hole_fill(h, n) && ok;
+  return ok;
+}
+
+Hole* hole_of(int fd) {
+  struct stat st;
+  if (!g_nholes || fd < 0 || fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) return nullptr;
+  for (int i = 0; i < g_nholes; ++i)
+    if (g_holes[i].ino == st.st_ino && g_holes[i].dev == st.st_dev) return &g_holes[i];
+  return nullptr;
+}
+
+// Fetches and opens up the part of map m that chunk n of its file is. m is a copy: the map may be gone by now, so what is
+// opened is checked against the table under the lock.
+bool hole_open(const HoleMap& m, uint64_t n) {
+  if (!hole_fill(g_holes[m.hole], n)) return false;
+  HoleGuard guard;
+  const int count = g_nhole_maps.load(std::memory_order_acquire);
+  for (int i = 0; i < count; ++i) {
+    const HoleMap& now = g_hole_maps[i];
+    if (now.hole != m.hole || now.lo - now.off != m.lo - m.off) continue;
+    const uint64_t from = n * kHole, to = from + kHole, end = now.off + (now.hi - now.lo);
+    const uint64_t a = from > now.off ? from : now.off, b = to < end ? to : end;
+    if (a < b) mprotect(reinterpret_cast<void*>(now.lo + (a - now.off)), b - a, PROT_READ);
+  }
+  return true;
+}
+
+bool hole_map_at(uint64_t addr, uint64_t len, int from, HoleMap* out, int* next) {
+  HoleGuard guard;
+  const int count = g_nhole_maps.load(std::memory_order_acquire);
+  for (int i = from; i < count; ++i) {
+    if (addr >= g_hole_maps[i].hi || addr + len <= g_hole_maps[i].lo) continue;
+    *out = g_hole_maps[i];
+    *next = i + 1;
+    return true;
+  }
+  return false;
+}
+
+void prefill_holes(uint64_t addr, uint64_t len) {
+  if (!g_nhole_maps.load(std::memory_order_acquire) || !len || addr + len < addr) return;
+  HoleMap m;
+  for (int i = 0; hole_map_at(addr, len, i, &m, &i);) {
+    const uint64_t a = addr > m.lo ? addr : m.lo, b = addr + len < m.hi ? addr + len : m.hi;
+    const uint64_t last = m.off + (b - 1 - m.lo);
+    for (uint64_t n = (m.off + (a - m.lo)) / kHole; n <= last / kHole && n * kHole < g_holes[m.hole].size; ++n) hole_open(m, n);
+  }
+}
+
+}  // namespace
+
+void load_holes(const char* list_host_path, const char* root) {
+  if (g_nholes) return;
+  const int fd = open_private(list_host_path, O_RDONLY);
+  if (fd < 0) return;
+  static char text[4096];
+  const ssize_t got = pread(fd, text, sizeof text - 1, 0);
+  close(fd);
+  text[got > 0 ? got : 0] = 0;
+  for (char* line = text; *line && g_nholes < kMaxHoles;) {
+    char* end = strchr(line, '\n');
+    if (!end) break;  // a line is whole
+    *end = 0;
+    Hole& h = g_holes[g_nholes];
+    char vol[8];
+    unsigned long long inode = 0, size = 0;
+    int at = 0;
+    struct stat st;
+    if (sscanf(line, "%7s %llu %llu %n", vol, &inode, &size, &at) == 3 && at && size && size <= kMaxHoleBits * kHole &&
+        snprintf(h.path, sizeof h.path, "%s/%s", root, line + at) < static_cast<int>(sizeof h.path) &&
+        stat(h.path, &st) == 0 && static_cast<uint64_t>(st.st_size) == size) {
+      snprintf(h.mark, sizeof h.mark, "%s %llu", vol, inode);
+      h.size = size;
+      h.dev = st.st_dev;
+      h.ino = st.st_ino;
+      hole_refresh(h, -1);
+      ++g_nholes;
+    } else {
+      logf("lazycache: holes: cannot use \"%s\"", line);
+    }
+    line = end + 1;
+  }
+}
+
+bool before_read(int fd, int64_t off, uint64_t len) {
+  if (!g_nholes) return true;
+  Hole* h = hole_of(fd);
+  if (!h) return true;
+  if (off < 0) off = lseek(fd, 0, SEEK_CUR);
+  return off < 0 || hole_fill_range(*h, static_cast<uint64_t>(off), len);
+}
+
+bool mapped(int fd, uint64_t addr, uint64_t len, uint64_t off, int prot) {
+  if (!g_nholes) return true;
+  Hole* h = hole_of(fd);
+  if (!h) return true;
+  hole_refresh(*h, -1);
+  const uint64_t in_file = off < h->size ? (len < h->size - off ? len : h->size - off) : 0;
+  if (!in_file) return true;
+  bool lazy = prot == PROT_READ;
+  if (lazy) {
+    HoleGuard guard;
+    const int n = g_nhole_maps.load(std::memory_order_acquire);
+    if (n == kMaxHoleMaps) {
+      lazy = false;
+    } else {
+      g_hole_maps[n] = {addr, addr + vm::round_up(in_file), off, static_cast<int>(h - g_holes)};
+      g_nhole_maps.store(n + 1, std::memory_order_release);
+      for (uint64_t k = off / kHole; k <= (off + in_file - 1) / kHole; ++k) {
+        if (hole_has(*h, k)) continue;
+        const uint64_t from = k * kHole > off ? k * kHole : off;
+        const uint64_t to = (k + 1) * kHole < off + in_file ? (k + 1) * kHole : off + vm::round_up(in_file);
+        mprotect(reinterpret_cast<void*>(addr + (from - off)), to - from, PROT_NONE);
+      }
+    }
+  }
+  return lazy || hole_fill_range(*h, off, in_file);
+}
+
+bool on_hole_fault(uint64_t addr) {
+  if (!g_nhole_maps.load(std::memory_order_acquire)) return false;
+  HoleMap m;
+  int next;
+  if (!hole_map_at(addr, 1, 0, &m, &next)) return false;
+  // Opened already: another thread did it after this one faulted, or the access is not allowed (a write).
+  return !fault_repeats(addr) && hole_open(m, (m.off + (addr - m.lo)) / kHole);
+}
+
+void open_holes(uint64_t addr, uint64_t len) { prefill_holes(addr, len); }
+
+void forget_all() {
+  g_hole_lock.clear(std::memory_order_release);  // one thread now: a lock another held at fork is no one's
+  g_nhole_maps.store(0, std::memory_order_release);
+}
+
+void forget(uint64_t addr, uint64_t len) {
+  if (!g_nhole_maps.load(std::memory_order_acquire) || !len) return;
+  HoleGuard guard;
+  const uint64_t end = addr + len < addr ? ~0ull : addr + len;
+  int n = g_nhole_maps.load(std::memory_order_acquire);
+  for (int i = 0; i < n;) {
+    HoleMap& m = g_hole_maps[i];
+    if (end <= m.lo || addr >= m.hi) {
+      ++i;
+      continue;
+    }
+    const HoleMap was = m;
+    const bool left = addr > was.lo, right = end < was.hi;
+    if (left) m.hi = addr;
+    if (right) {
+      const HoleMap rest = {end, was.hi, was.off + (end - was.lo), was.hole};
+      if (!left) {
+        m = rest;
+      } else if (n < kMaxHoleMaps) {
+        g_hole_maps[n++] = rest;
+      } else {
+        // 64 maps of holed files, and one of them cut in the middle: what is closed in the rest stays closed (a fault, not zeros).
+        logf("lazycache: no room for the rest of a holed map at %#llx", static_cast<unsigned long long>(end));
+      }
+    }
+    if (!left && !right) {
+      m = g_hole_maps[--n];
+      continue;
+    }
+    ++i;
+  }
+  g_nhole_maps.store(n, std::memory_order_release);
+}
+
+bool whole(const char* host_path) {
+  for (int i = 0; i < g_nholes; ++i)
+    if (strcmp(g_holes[i].path, host_path) == 0) return hole_fill_range(g_holes[i], 0, g_holes[i].size);
+  return true;
+}
+
 void prefill(uint64_t addr, uint64_t len) {
+  prefill_holes(addr, len);
   const int nr = g_nranges.load(std::memory_order_acquire);
   if (!nr || !len) return;
   const uint64_t end = addr + len < addr ? ~0ull : addr + len;

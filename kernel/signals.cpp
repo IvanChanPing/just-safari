@@ -1752,7 +1752,7 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
     // Suspendable meanwhile, as above: in a run of such faults the suspender's signal finds the
     // thread in this handler every time (run 50959768338: "did not stop", running).
     ThreadHost* th = fault_stand(uc, pc);
-    const bool handled = vm::write_held(faddr) || memobj::on_remote_fault(faddr) ||
+    const bool handled = vm::write_held(faddr) || lazycache::on_hole_fault(faddr) || memobj::on_remote_fault(faddr) ||
                          memobj::handle_write_fault(sig, si->si_code, pc, faddr);
     fault_go(th, uc);
     errno = saved_errno;
