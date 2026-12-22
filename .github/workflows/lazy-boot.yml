@@ -39,11 +39,10 @@ jobs:
           # lazy=phone: ipsw plus the phone install list (docs/phone-keep-files.txt): every other file emptied (sparse,
           # same name and size) by tools/trim-root.py before boot. Pass = Safari loads apple.com; reports real disk use.
           - {lazy: phone, shell: checkerboard, boot: ours}
-          # which daemons can go (JUSTSAFARI_DROP, justsafari.go): all of these at once broke Safari (run 50927932299)
-          - {lazy: on, shell: checkerboard, boot: ours, name: -accounts, drop: "identityservice,nanoregistryd,nanoregistrylau,followupd,manageddeviced"}
-          - {lazy: on, shell: checkerboard, boot: ours, name: -links, drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer"}
-          - {lazy: on, shell: checkerboard, boot: ours, name: -airplay, drop: "airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot"}
-          - {lazy: on, shell: checkerboard, boot: ours, name: -setup, drop: "budd,destinationd,donotdisturbd,PhotosFileProvi"}
+          # -slim: phone with 128 KiB pieces and without the daemons that were harmless group by group (run 50931112034:
+          # links, airplay, setup). Safari needs one of identityservicesd, nanoregistryd, nanoregistrylaunchd, followupd,
+          # manageddeviced: without those five it opens no web view.
+          - {lazy: phone, shell: checkerboard, boot: ours, name: -slim, piece: 131072, drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
     env:
       JUSTSAFARI_DROP: ${{ matrix.drop }}
       D: ${{ github.workspace }}/work
@@ -90,7 +89,7 @@ jobs:
           for f in dyld_shared_cache_arm64e*; do
             case "$f" in *.atlas|*.symbols|*.map|*.json|*.full|*.pieces) continue;; esac
             [ -f "$f" ] && [ "$(sudo head -c 7 "$f")" = dyld_v1 ] || continue
-            size=$(sudo stat -c %s "$f"); P=262144; pieces=$(( (size + P - 1) / P ))
+            size=$(sudo stat -c %s "$f"); P=${{ matrix.piece || 262144 }}; pieces=$(( (size + P - 1) / P ))
             sudo mv "$f" "$f.full" && sudo truncate -s "$size" "$f" && sudo mkdir "$f.pieces"
             (cd "$f.pieces" && seq 0 $((pieces - 1)) | sudo xargs touch && echo $P | sudo tee size > /dev/null)
             n=$((n + 1)); total=$((total + size))
@@ -147,6 +146,8 @@ jobs:
             sudo touch -a -h -d @0 "$f"
             date +%s > out/t-boot
           fi
+          # every piece is a mapping of its own (lazycache.cpp map); Android's limit per process, not the runner's
+          echo "vm.max_map_count: $(cat /proc/sys/vm/max_map_count) here, set to $(sudo sysctl -n -w vm.max_map_count=65530) as on a phone" | tee -a out/timeline.txt
           docker run -d --name idroid --platform linux/arm64 -e JUSTSAFARI_DROP --security-opt seccomp=unconfined \
             -p 127.0.0.1:27042:27042 -v "$D:/data" -v "$PWD/guest/idroid-dns:/opt/idroid/guest/idroid-dns:ro" "$BOOTIMG"
           t0=$(date +%s); sb=0; SHELLP=SpringBoard; [ "${{ matrix.shell }}" = checkerboard ] && SHELLP=CheckerBoard
@@ -181,6 +182,7 @@ jobs:
             tap 0.133 0.604 "Apple favorite"
             settle apple 120; snap apple
           fi
+          echo "most mappings in one process: $(docker exec idroid sh -c 'for p in /proc/[0-9]*; do echo "$(wc -l < $p/maps) $(cat $p/comm)"; done' 2>/dev/null | sort -rn | head -3 | tr '\n' ';')" | tee -a out/timeline.txt
           docker logs idroid > out/ikernel.log 2>&1 || true
           docker logs filler > out/filler.log 2>&1 || true
           docker stop -t 10 idroid > /dev/null 2>&1 || true

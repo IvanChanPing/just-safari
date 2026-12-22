@@ -1,6 +1,14 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUN 50931112034 (8f53e77), all 7 apple-later.png viewed: ONLY the accounts group (identityservicesd, nanoregistryd,
+  nanoregistrylaunchd, followupd, manageddeviced) breaks Safari (Diagnostics screen). links/airplay/setup groups harmless.
+  lazy=phone PASSED (5/5 with the new list), 3298 MiB. Cache pieces: base 2014, links 1944, airplay 2011, setup 2013 MiB, so
+  daemons are a small lever. bluetoothd's watchdog abort goes with ~237 MiB more pieces (2014 vs 1776 in boots without it).
+  Bigger lever: piece size (1 MiB -> 256 KiB was 3240 -> 2230 MiB). Limit: one mapping per piece and Android's
+  vm.max_map_count 65530: 128 KiB = ~48000 mappings, 64 KiB = ~95000 does not fit without remapping filled pieces from one
+  sparse file. lazy-boot now sets 65530 in every boot (all earlier passes ran with the runner's own limit!) and prints the
+  largest mapping counts. NEXT: does -slim (128 KiB, 14 daemons fewer) pass, and what does it weigh?
 - 2026-12-22 RUN 50927932299 (00e25b5) BROKEN in all 3 boots (CI "success" is not a pass): with 19 daemons dropped MobileSafari
   runs but no WebKit process of Apple's iOS build appears, and CheckerBoard falls back to its "Diagnostics & Repair" screen
   (ipsw apple-later.png viewed; on boot has the same image). The phone boot is white: CheckerBoard aborts there, "UIKit artwork
