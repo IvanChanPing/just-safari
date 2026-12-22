@@ -1,0 +1,8 @@
+<!doctype html><!-- lazy-boot.yml: Safari's file picker, password AutoFill and print, at fixed places (rows of 90 px from the top) -->
+<meta name=viewport content="width=device-width,initial-scale=1"><title>Test page</title>
+<style>body{margin:0;font:20px -apple-system}div,form{height:90px;box-sizing:border-box;border-bottom:1px solid #999;padding:20px}input,button{font-size:20px;width:90%;height:50px}</style>
+<div><input type=file accept="image/*"></div>
+<form action="/" method=get><input name=username autocomplete=username placeholder=user></form>
+<form action="/" method=get><input type=password name=password autocomplete=current-password placeholder=password></form>
+<div><button onclick="print()">Print</button></div>
+<div><input type=date></div>
