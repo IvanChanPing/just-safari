@@ -126,6 +126,7 @@ ScreenTimeWidge
 searchd
 securityd
 seld
+sharingd
 SetStoreUpdateS
 splashboardd
 Spotlight

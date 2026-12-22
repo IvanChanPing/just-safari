@@ -23964,6 +23964,7 @@ usr/libexec/runningboardd
 usr/libexec/securityd
 usr/libexec/seld
 usr/libexec/seputil
+usr/libexec/sharingd
 usr/libexec/swcd
 usr/libexec/sysstatuscheck
 usr/libexec/textunderstandingd

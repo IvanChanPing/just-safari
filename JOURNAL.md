@@ -1,6 +1,10 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 SHARE (written, not booted): our keep list had no sharingd, which serves com.apple.sharing.sharesheet (iDroid #471, PRs 579 + 654:
+  on demand; fixed Share on a Galaxy S24 Ultra). Back on the keep list + usr/libexec/sharingd on the phone list. Unknown: whether
+  CheckerBoard shows the sheet (SharingUIService is a process of its own). Push after runs 50951398246 (lazy-cache a197a94) and
+  50951366754 (test/slow-red-2, same without the suspend fix) are read.
 - 2026-12-22 RUNS 50947835783 (5535abe) and 50947823437 (a2f50d3 = same without the kernel fix): all jobs "failure" = MY TEST, `docker exec
   idroid kill` (no such program in the image) ended the step before the logs were saved: no ikernel.log from either run. Screenshots viewed:
   - KEYBOARD FIXED on the lean list: page menu, address bar, a letter (suggestions), Go (apple.com loads), tab view all work in lean1-3,
