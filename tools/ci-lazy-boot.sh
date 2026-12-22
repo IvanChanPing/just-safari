@@ -30,7 +30,7 @@ done
 if [ -z "$run" ]; then
   branch=$(git branch --show-current)
   sha=$(git rev-parse HEAD)
-  git push -q origin "$branch"
+  git push -q origin "$sha:refs/heads/$branch"  # this commit, not one made while this runs
   echo "pushed $branch at ${sha:0:7}"
   if [ $dispatch = 1 ]; then
     gh workflow run "$WF" -R "$REPO" --ref "$branch"

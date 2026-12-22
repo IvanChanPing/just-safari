@@ -1,6 +1,16 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUN 50972647490 (cac9ba7) = THE PHONE INSTALL BOOTS: 4 of 4 `install -phone` roots on f2fs (one with a slow filler): Safari's screen after 64-76 s,
+  0 guest crashes, 0 host faults, reopened 2-3 s after a kill. Viewed (install 1, 2, 4slow): Start Page, apple.com, share sheet, keyboard, and in 1 and 4slow
+  the test page, file menu, password, print. Boot 2's later pages do not count: my tap typed ".com" into 127.0.0.1. Install 3 and ipsw not viewed.
+  Install time 1.5 to 5.5 min on the runners, 3.75 GB fetched.
+  SIZE (df on f2fs, less 395 MB of the empty 24 GB file system): 2507 MiB = 2.63 GB after the install, 2970 MiB = 3.11 GB after one boot: TOO BIG for 3 GB free.
+  Growth 463 MiB (install 1): iOS wrote 146, 103 fetched on opening (Music, Freeform, Health, Measure, SequoiaTranslator: the share sheet), ~215 UNEXPLAINED.
+  CHANGES for the next run: (1) neighbouring cache pieces merged up to 512 KiB (FILE.pieces/orders, kernel/lazycache.cpp head/span): 47.7k files ->
+  about 17.5k, -118 MiB, and mappings per process 48k -> about 18k; (2) other apps' files are "x" (stay empty unless run); (3) 1514 listed files that
+  none of the 5 boots read (34 MiB) are placeholders now; (4) out/du.txt shows where the rest is.
+  If still too big: AppleColorEmoji (133 MB) and SFSymbols CoreGlyphs (105 MB) are whole files of which only parts are read: could be pieces too.
 - 2026-12-22 APP SIDE WRITTEN (09ceded; compiles with javac, never run on Android): Filler.java starts `libfwprep.so cachefill` before each boot and when the
   app finds an iOS already running, starts it again if it ends, uploads ikernel.log / filler.log / gpu-host.log 90 s, 5 min and 15 min after a start
   (imelog just-safari-boot, -filler, -gpu) and writes var/idroid/home-ready once a MobileSafari process exists: the app's splash and touch block wait for

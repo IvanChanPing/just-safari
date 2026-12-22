@@ -78,6 +78,7 @@ jobs:
           time docker run --rm --platform linux/arm64 -v "$D:/data" --entrypoint fwprep "$IMG" install -remote-ipsw "$IPSW_URL" -phone \
             -shell ${{ matrix.shell }} -firmware /data/firmware -root /data/root -ikernel /usr/local/bin/ikernel -device iPhone14,7 \
             2>&1 | grep -v '^progress ' | tail -40 | tee out/install.log
+          { echo "== after the install"; sudo du -xm --max-depth=5 "$D" | awk '$1>=8' | sort -rn; } > out/du.txt
           sync; echo "f2fs used after the install: $(df --output=used -BM "$D" | tail -1)" | tee -a out/f2fs.txt
           sudo test -f "$D/root/.system-volume" && sudo test -f "$D/root/private/var/.data-volume" || { echo "::error::root markers missing"; exit 1; }
           sudo find "$D/root" -type f -size +0 -printf '%b\n' | awk '$1==0{p++} $1>0{k++} END{print "files with contents " k ", placeholders " p}' | tee -a out/f2fs.txt
@@ -276,7 +277,7 @@ jobs:
             { echo "filler: $(grep -cE "[+](262144|131072) in" out/filler.log 2>/dev/null) pieces served"; grep -E 'cachefill: [0-9]+ pieces' out/filler.log | tail -1
               grep -m 10 -E 'cachefill: .*(err|bad|write)' out/filler.log || true; grep -m 10 'lazycache: filler' out/ikernel.log || true
               echo "files fetched when opened or run: $(grep -ac 'lazycache: file .*)$' out/ikernel.log)"; grep -a 'lazycache: file ' out/ikernel.log | sed 's/.*lazycache: file //' | cut -c1-200 | head -60
-              if [ "${{ matrix.lazy }}" = install ]; then sync; echo "f2fs used after the boot: $(df --output=used -BM "$D" | tail -1)"; cat out/f2fs.txt; fi
+              if [ "${{ matrix.lazy }}" = install ]; then sync; echo "f2fs used after the boot: $(df --output=used -BM "$D" | tail -1)"; cat out/f2fs.txt; { echo "== after the boot"; sudo du -xm --max-depth=5 "$D" | awk '$1>=8' | sort -rn; sudo ls -las "$D" "$D/disks" "$D/firmware"; } >> out/du.txt; fi
               echo "cache dir on disk: $(sudo du -sh "$D/root/$CACHE" | cut -f1)"; cat out/trim-root.txt 2>/dev/null
               echo "root on disk after the boot: $(sudo du -sxm "$D/root" | cut -f1) MiB"
               sudo python3 tools/trim-root.py --measure "$D/root" "$([ -f out/keep.txt ] && echo out/keep.txt || echo tools/fwprep/phone/keep.txt)"; } | tee -a out/summary.txt
@@ -294,7 +295,7 @@ jobs:
           fi
           if [ "${{ matrix.lazy }}" != off ]; then
             cd "$D/root/$CACHE"
-            sudo find . -path './*.pieces/*' -type f ! -name size -size +0 -printf '%h %f %s\n' | sort > "$GITHUB_WORKSPACE/out/pieces.txt"
+            sudo find . -path './*.pieces/*' -type f ! -name size ! -name orders -size +0 -printf '%h %f %s\n' | sort > "$GITHUB_WORKSPACE/out/pieces.txt"
             cd "$GITHUB_WORKSPACE"
             awk '{n++; b+=$3} END {printf "pieces filled on disk: %d, %.1f MiB\n", n, b/1048576}' out/pieces.txt | tee -a out/summary.txt
             awk '{print $1}' out/pieces.txt | sort | uniq -c | sort -rn | head -20 | tee -a out/summary.txt

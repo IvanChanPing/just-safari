@@ -8,7 +8,9 @@
 // beside it. FILE itself is then only a placeholder of the right size (stat, the guest's dev/ino),
 // and its bytes live in FILE.pieces/<n>: piece n holds bytes [n*P, (n+1)*P) of FILE (P = FILE.pieces/size,
 // default kPiece = 1 MiB), and is an
-// empty file until the piece is first needed.
+// empty file until the piece is first needed. With FILE.pieces/orders, neighbouring pieces are one: a digit per piece, 0 to 6,
+// and a piece of order k is 2^k of them, aligned, in the file named after the first (each file is an inode and each a
+// mapping: 48000 pieces were 186 MiB of inodes on a phone's f2fs).
 //
 // How: every mapping of a lazy file is made of one mmap per piece, with the mapping's own
 // protection, so mprotect, fork and exec behave as for a whole file. Touching a piece that is

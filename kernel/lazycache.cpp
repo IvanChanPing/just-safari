@@ -59,6 +59,7 @@ char g_dir[512];  // the lazy files' directory, where the filler listens; "" whe
 constexpr int kFillerWait = 120;  // seconds
 // Per process: the pieces this process has seen full (a full piece never empties).
 std::atomic<uint8_t> g_full[kMaxPieces];
+uint8_t g_order[kMaxPieces];  // FILE.pieces/orders (lazycache.h); 0 without it
 std::atomic<uint32_t> g_fills{0}, g_efaults{0};
 std::atomic<uint64_t> g_fill_bytes{0};
 
@@ -120,6 +121,22 @@ int file_index(const char* host_path) {
   f.piece = piece;
   f.first = g_npieces;
   f.count = static_cast<uint32_t>(count);
+  for (uint32_t i = 0; i < f.count; ++i) g_order[f.first + i] = 0;
+  snprintf(sp, sizeof sp, "%s.pieces/orders", host_path);
+  if (const int ofd = open_private(sp, O_RDONLY); ofd >= 0) {
+    uint8_t* o = g_order + f.first;
+    bool good = pread(ofd, o, f.count, 0) == static_cast<ssize_t>(f.count);
+    close(ofd);
+    for (uint32_t i = 0; i < f.count && good; ++i) good = o[i] >= '0' && o[i] <= '6';
+    for (uint32_t i = 0; i < f.count && good; ++i) o[i] = static_cast<uint8_t>(o[i] - '0');
+    // Every piece of a merged one has its order: head() finds the same first piece from each.
+    for (uint32_t i = 0; i < f.count && good; ++i) good = o[i] == o[i & ~((1u << o[i]) - 1)];
+    if (!good) {
+      logf("lazycache: %s is not usable", sp);
+      errno = EINVAL;
+      return -1;
+    }
+  }
   g_npieces += f.count;
   return g_nfiles++;
 }
@@ -128,9 +145,13 @@ void piece_path(const File& f, uint64_t n, char* out, size_t cap) {
   snprintf(out, cap, "%s.pieces/%llu", f.path, static_cast<unsigned long long>(n));
 }
 
-uint64_t piece_len(const File& f, uint64_t n) {
-  const uint64_t lo = n * f.piece;
-  return f.size - lo < f.piece ? f.size - lo : f.piece;
+// The first piece of the merged one that piece n is part of, and its bytes (n itself and f.piece where none are merged).
+uint64_t head(const File& f, uint64_t n) { return n & ~((uint64_t{1} << g_order[f.first + n]) - 1); }
+uint64_t span(const File& f, uint64_t h) { return f.piece << g_order[f.first + h]; }
+
+uint64_t piece_len(const File& f, uint64_t h) {
+  const uint64_t lo = h * f.piece;
+  return f.size - lo < span(f, h) ? f.size - lo : span(f, h);
 }
 
 // Copies [from, from + len) of src to [to, ...) of dst: copy_file_range, else read and write.
@@ -268,6 +289,7 @@ bool fetch_from_filler(const char* request, uint64_t len, int dst, uint64_t to) 
 int fill(int fi, uint64_t n, uint64_t pc) {
   const File& f = g_files[fi];
   if (n >= f.count) return -1;
+  n = head(f, n);
   const uint32_t gp = f.first + static_cast<uint32_t>(n);
   if (g_full[gp].load(std::memory_order_acquire)) return 0;
   char pp[600];
@@ -360,7 +382,7 @@ ssize_t read(const char* host_path, void* buf, size_t n, uint64_t off) {
   const File& f = g_files[fi];
   size_t done = 0;
   while (done < n && off + done < f.size) {
-    const uint64_t at = off + done, p = at / f.piece, in = at - p * f.piece;
+    const uint64_t at = off + done, p = head(f, at / f.piece), in = at - p * f.piece;
     if (fill(fi, p, 0) < 0) {
       errno = EIO;
       return -1;
@@ -370,7 +392,7 @@ ssize_t read(const char* host_path, void* buf, size_t n, uint64_t off) {
     const int fd = open_private(pp, O_RDONLY);
     if (fd < 0) return -1;
     size_t want = n - done;
-    if (want > f.piece - in) want = static_cast<size_t>(f.piece - in);
+    if (want > span(f, p) - in) want = static_cast<size_t>(span(f, p) - in);
     const ssize_t r = pread(fd, static_cast<char*>(buf) + done, want, static_cast<off_t>(in));
     close(fd);
     if (r <= 0) return done ? static_cast<ssize_t>(done) : r;
@@ -387,9 +409,14 @@ bool map(const char* host_path, uint64_t addr, uint64_t size, uint64_t file_off,
   }
   const File& f = g_files[fi];
   for (uint64_t at = 0; at < size;) {
-    const uint64_t off = file_off + at, p = off / f.piece, in = off - p * f.piece;
+    const uint64_t off = file_off + at;
+    if (off / f.piece >= f.count) {
+      errno = EINVAL;
+      return false;
+    }
+    const uint64_t p = head(f, off / f.piece), in = off - p * f.piece;
     uint64_t len = size - at;
-    if (len > f.piece - in) len = f.piece - in;
+    if (len > span(f, p) - in) len = span(f, p) - in;
     char pp[600];
     piece_path(f, p, pp, sizeof pp);
     const int fd = open_private(pp, O_RDONLY);

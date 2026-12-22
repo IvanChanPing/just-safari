@@ -25,7 +25,7 @@ func TestPhoneLists(t *testing.T) {
 		t.Fatalf("pieces: %d runs, %v", len(runs), err)
 	}
 	for _, r := range runs {
-		if !cacheFileName.MatchString(r.name) || r.to < r.from || r.to-r.from > 7 {
+		if !cacheFileName.MatchString(r.name) || r.to < r.from || r.to/8 != r.from/8 {
 			t.Fatalf("bad run %+v", r)
 		}
 	}
@@ -58,6 +58,17 @@ func TestPhoneLists(t *testing.T) {
 		} else if got := l.contents(c.vol, c.rel); got != c.contents {
 			t.Errorf("contents %s: %v", c.rel, got)
 		}
+	}
+}
+
+func TestPieceOrders(t *testing.T) {
+	hot := map[uint64]bool{0: true, 1: true, 2: true, 3: true, 5: true, 8: true, 9: true}
+	// 0-3 fetched, one piece; 4 5 differ, 6-7 one; 8-9 and 10-11 one each; 12-13 one and 14 alone at the file's end
+	if got := string(pieceOrders(15, hot)); got != "222200111111110" {
+		t.Errorf("orders %q", got)
+	}
+	if got := string(pieceOrders(1, nil)); got != "0" {
+		t.Errorf("one piece: %q", got)
 	}
 }
 

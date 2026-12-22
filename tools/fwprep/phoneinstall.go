@@ -9,10 +9,12 @@ package main
 //     the list is the file's place in the installed root; "*" stands for an app container's UUID.
 //   - The other files in the same folders, and in phone/folders.txt's, are placeholders: name, size and mode, no contents,
 //     marked with their inode (lazyAttr). ikernel fetches one when iOS first opens it (kernel/lazycache.cpp file), or, for
-//     phone/minus-*.txt, runs it: iOS opens those at every boot (LaunchServices) and does without what is in them.
+//     phone/minus-*.txt and the other apps' bundles, runs it: iOS opens those at every boot (LaunchServices) or with the
+//     share sheet and does without what is in them.
 //   - Other folders are not made, nor .lproj folders of languages the phone does not use.
-//   - The shared cache is lazy (kernel/lazycache.h): placeholders and pieces of 128 KiB (smaller ones are more mappings
-//     than Android allows a process). phone/pieces.txt's are fetched now, the rest when touched.
+//   - The shared cache is lazy (kernel/lazycache.h): placeholders and pieces of 128 KiB, of which phone/pieces.txt's are
+//     fetched now and the rest when touched. Up to 4 neighbours of one kind are one piece (pieceOrders): a phone's file
+//     system spends 4 KiB on each file, and Android allows a process 65530 mappings.
 //
 // Afterwards iOS runs only with a filler beside it (`fwprep cachefill`).
 
@@ -155,7 +157,7 @@ func (l *phoneList) options(vol string) extractOptions {
 			if l.contents(vol, rel) {
 				return ""
 			}
-			if l.minus[l.place(vol, rel)] {
+			if p := l.place(vol, rel); l.minus[p] || (strings.HasPrefix(p, appBundlesX) && !strings.HasPrefix(p, appBundlesX+"MobileSafari.app/")) {
 				return "x " + vol
 			}
 			return vol
@@ -165,7 +167,7 @@ func (l *phoneList) options(vol string) extractOptions {
 
 // lazyCache makes the shared cache in dir: for each file a placeholder NAME of its size and NAME.pieces with an empty file
 // for each piece, then the overlay files ikernel reads beside them (saveCPUFile).
-func lazyCache(f *filler, dir string) error {
+func lazyCache(f *filler, dir string, hot map[string]map[uint64]bool) error {
 	f.mu.Lock()
 	vol, err := f.volume("c")
 	var entries []apfs.Entry
@@ -185,7 +187,7 @@ func lazyCache(f *filler, dir string) error {
 	if _, err := f.cacheFile("dyld_shared_cache_arm64e"); err != nil { // the images' table and the header first
 		return err
 	}
-	n := 0
+	n, pieces := 0, 0
 	for _, e := range entries {
 		if !cacheFileName.MatchString(e.Name) {
 			continue
@@ -209,14 +211,19 @@ func lazyCache(f *filler, dir string) error {
 		if err := os.WriteFile(path+".pieces/size", []byte(strconv.Itoa(phonePiece)+"\n"), 0o644); err != nil {
 			return err
 		}
-		for i := uint64(0); i*phonePiece < raw.size; i++ {
-			if err := os.WriteFile(path+".pieces/"+strconv.FormatUint(i, 10), nil, 0o644); err != nil {
+		orders := pieceOrders((raw.size+phonePiece-1)/phonePiece, hot[e.Name])
+		for i := 0; i < len(orders); i += 1 << (orders[i] - '0') {
+			if err := os.WriteFile(path+".pieces/"+strconv.Itoa(i), nil, 0o644); err != nil {
 				return err
 			}
+			pieces++
+		}
+		if err := os.WriteFile(path+".pieces/orders", orders, 0o644); err != nil {
+			return err
 		}
 		n++
 	}
-	fmt.Fprintf(os.Stderr, "fwprep: phone: %d lazy cache files\n", n)
+	fmt.Fprintf(os.Stderr, "fwprep: phone: %d lazy cache files in %d pieces\n", n, pieces)
 	// saveCPUOverlay's files. It goes by the cache's UUID and reads its code; both are the filler's here.
 	main := filepath.Join(f.headerDir(), "dyld_shared_cache_arm64e")
 	hdr, err := os.ReadFile(main)
@@ -259,14 +266,62 @@ func (f *filler) checkCPUCode(path string, p codePatch) error {
 	return fmt.Errorf("%s: unexpected CPU patch target at %#x", name, p.addr)
 }
 
+// maxPieceOrder: pieces are merged up to 512 KiB. Larger ones would save another 14 MiB of inodes and cost that much with
+// every untouched part a page of iOS's reaches.
+const maxPieceOrder = 2
+
+// pieceOrders is FILE.pieces/orders (kernel/lazycache.h) for a file of n pieces: neighbours that are all fetched now, or all
+// not, are one.
+func pieceOrders(n uint64, hot map[uint64]bool) []byte {
+	out := make([]byte, n)
+	var split func(at uint64, order uint)
+	split = func(at uint64, order uint) {
+		if at >= n {
+			return
+		}
+		end, same := at+1<<order, true
+		for i := at; i < end && same; i++ {
+			same = i < n && hot[i] == hot[at]
+		}
+		if !same {
+			split(at, order-1)
+			split(at+1<<(order-1), order-1)
+			return
+		}
+		for i := at; i < end; i++ {
+			out[i] = '0' + byte(order)
+		}
+	}
+	for at := uint64(0); at < n; at += 1 << maxPieceOrder {
+		split(at, maxPieceOrder)
+	}
+	return out
+}
+
 type pieceRun struct {
 	name     string
 	from, to uint64 // pieces, to included
 }
 
+// hotPieces is phone/pieces.txt by file.
+func hotPieces() (map[string]map[uint64]bool, error) {
+	runs, err := phonePieces()
+	out := map[string]map[uint64]bool{}
+	for _, r := range runs {
+		if out[r.name] == nil {
+			out[r.name] = map[uint64]bool{}
+		}
+		for i := r.from; i <= r.to; i++ {
+			out[r.name][i] = true
+		}
+	}
+	return out, err
+}
+
 var pieceRunText = regexp.MustCompile(`^(\d+)(?:-(\d+))?$`)
 
-// phonePieces is phone/pieces.txt in runs of at most 8 pieces, one read of the IPSW each.
+// phonePieces is phone/pieces.txt in runs of at most 8 pieces, one read of the IPSW each, never across a multiple of 8: a
+// merged piece is in one run.
 func phonePieces() ([]pieceRun, error) {
 	var out []pieceRun
 	for _, line := range textLines(phonePiecesText) {
@@ -284,8 +339,10 @@ func phonePieces() ([]pieceRun, error) {
 			if m[2] != "" {
 				b, _ = strconv.ParseUint(m[2], 10, 32)
 			}
-			for ; a <= b; a += 8 {
-				out = append(out, pieceRun{name, a, min(a+7, b)})
+			for a <= b {
+				end := min(a|7, b)
+				out = append(out, pieceRun{name, a, end})
+				a = end + 1
 			}
 		}
 	}
@@ -339,12 +396,21 @@ func (f *filler) prefillRun(dir string, r pieceRun) error {
 	if err != nil {
 		return err
 	}
-	for i := r.from; len(b) > 0; i++ {
-		n := min(len(b), phonePiece)
+	orders, err := os.ReadFile(filepath.Join(dir, r.name+".pieces/orders"))
+	if err != nil {
+		return err
+	}
+	for i := r.from; len(b) > 0; {
+		k := uint64(1) << (orders[i] - '0')
+		if i%k != 0 || i+k > r.to+1 {
+			return fmt.Errorf("piece %d of %d does not fit the run", i, k)
+		}
+		n := min(len(b), int(k)*phonePiece)
 		if err := os.WriteFile(filepath.Join(dir, r.name+".pieces", strconv.FormatUint(i, 10)), b[:n], 0o644); err != nil {
 			return err
 		}
 		b = b[n:]
+		i += k
 	}
 	return nil
 }
@@ -389,7 +455,11 @@ func installPhone(url, firmware, root, ikernel, shell string, languages []string
 
 	step("cache")
 	cacheDir := filepath.Join(root, cryptexOS, iosCacheDir)
-	if err := lazyCache(f, cacheDir); err != nil {
+	hot, err := hotPieces()
+	if err != nil {
+		return err
+	}
+	if err := lazyCache(f, cacheDir, hot); err != nil {
 		return fmt.Errorf("shared cache: %w", err)
 	}
 	last := int64(0)
