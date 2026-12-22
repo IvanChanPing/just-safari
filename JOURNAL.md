@@ -1,6 +1,12 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUN 50933041279 (7e302a3): lazy=phone PASSED under Android's vm.max_map_count 65530 (6/6 with the new list; largest
+  process MobileSafari 25282 mappings), 3297 MiB. -slim (128 KiB pieces + 14 daemons fewer) FAILED: CheckerBoard up at 31 s but
+  no frame ever, no MobileSafari, no error line in ikernel.log; processes sit at ~48200 mappings. Two changes at once, cause
+  not known. NEXT RUN: -drop14, -128k, -128k-free (limit lifted) apart.
+  If 128 KiB is worth it but the limit bites: map a lazy range once from an empty file and MAP_FIXED each filled piece from ONE
+  sparse file per cache file (neighbours merge, no 24049 placeholder files); needs the guest's current protection per piece.
 - 2026-12-22 RUN 50931112034 (8f53e77), all 7 apple-later.png viewed: ONLY the accounts group (identityservicesd, nanoregistryd,
   nanoregistrylaunchd, followupd, manageddeviced) breaks Safari (Diagnostics screen). links/airplay/setup groups harmless.
   lazy=phone PASSED (5/5 with the new list), 3298 MiB. Cache pieces: base 2014, links 1944, airplay 2011, setup 2013 MiB, so

@@ -39,10 +39,12 @@ jobs:
           # lazy=phone: ipsw plus the phone install list (docs/phone-keep-files.txt): every other file emptied (sparse,
           # same name and size) by tools/trim-root.py before boot. Pass = Safari loads apple.com; reports real disk use.
           - {lazy: phone, shell: checkerboard, boot: ours}
-          # -slim: phone with 128 KiB pieces and without the daemons that were harmless group by group (run 50931112034:
-          # links, airplay, setup). Safari needs one of identityservicesd, nanoregistryd, nanoregistrylaunchd, followupd,
-          # manageddeviced: without those five it opens no web view.
-          - {lazy: phone, shell: checkerboard, boot: ours, name: -slim, piece: 131072, drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
+          # 128 KiB pieces and 14 daemons fewer together never drew a frame (run 50933041279), so each on its own. -drop14: the
+          # three groups that were harmless one by one (run 50931112034: links, airplay, setup). -128k-free: is it the mapping
+          # limit? Safari needs one of identityservicesd, nanoregistryd, nanoregistrylaunchd, followupd, manageddeviced.
+          - {lazy: phone, shell: checkerboard, boot: ours, name: -drop14, drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
+          - {lazy: phone, shell: checkerboard, boot: ours, name: -128k, piece: 131072}
+          - {lazy: phone, shell: checkerboard, boot: ours, name: -128k-free, piece: 131072, maps: 1048576}
     env:
       JUSTSAFARI_DROP: ${{ matrix.drop }}
       D: ${{ github.workspace }}/work
@@ -147,7 +149,7 @@ jobs:
             date +%s > out/t-boot
           fi
           # every piece is a mapping of its own (lazycache.cpp map); Android's limit per process, not the runner's
-          echo "vm.max_map_count: $(cat /proc/sys/vm/max_map_count) here, set to $(sudo sysctl -n -w vm.max_map_count=65530) as on a phone" | tee -a out/timeline.txt
+          echo "vm.max_map_count: $(cat /proc/sys/vm/max_map_count) here, set to $(sudo sysctl -n -w vm.max_map_count=${{ matrix.maps || 65530 }}) (a phone: 65530)" | tee -a out/timeline.txt
           docker run -d --name idroid --platform linux/arm64 -e JUSTSAFARI_DROP --security-opt seccomp=unconfined \
             -p 127.0.0.1:27042:27042 -v "$D:/data" -v "$PWD/guest/idroid-dns:/opt/idroid/guest/idroid-dns:ro" "$BOOTIMG"
           t0=$(date +%s); sb=0; SHELLP=SpringBoard; [ "${{ matrix.shell }}" = checkerboard ] && SHELLP=CheckerBoard
