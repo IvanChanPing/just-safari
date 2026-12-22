@@ -1,6 +1,15 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUN 50940004996 (22408f0): -slim (128 KiB pieces + 14 daemons fewer) PASSED 3 of 3, 2749/2751/2751 MiB, no fault or
+  abort line in ikernel.log, apple-later.png + closex.png of all 6 boots viewed; largest process 49080 mappings of 65530. The one
+  -slim hang (50933041279) did not come back and stays unexplained (-slim so far 3 passes, 1 hang). lazy=phone PASSED (8/8), 3293 MiB.
+  CORRECTION to the two entries below: ContextKit is NOT left over from a dropped daemon. ContextService runs once a page is open and
+  reads its index (96 MiB) in all 3 -slim boots. Rebuilding the list from -slim boots saves at most 32 MiB.
+  FOUND: main programs of apps/extensions that never ran in any of the 6 boots (read once while registering) = 209 MiB, after
+  sparing everything Safari may call (sharing, passwords, pickers, print, camera, keyboard, speech, translation; by name).
+  NEXT RUN: docs/phone-minus-programs.txt (715 files), docs/phone-minus-context.txt (20 files): -programs, -context apart, both
+  as -lean1/-lean2. Hoped for ~2450 MiB (hypothesis). Not covered by any test: share sheet, AutoFill, pickers, printing.
 - 2026-12-22 RUN 50937409375 (5ff848c): lazy=phone PASSED (7/7), 3293 MiB. -128k PASSED under limit 65530 (largest 49049
   mappings), 2950 MiB (pieces 1426); -128k-free 2937. -drop14 PASSED, 3094 MiB (pieces 1698). So the -slim hang of 50933041279
   is neither change alone; expected -slim size ~2750 MiB. NEXT RUN: -slim1..3, with guest stacks dumped (out/hung.txt +

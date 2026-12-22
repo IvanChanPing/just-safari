@@ -39,12 +39,15 @@ jobs:
           # lazy=phone: ipsw plus the phone install list (docs/phone-keep-files.txt): every other file emptied (sparse,
           # same name and size) by tools/trim-root.py before boot. Pass = Safari loads apple.com; reports real disk use.
           - {lazy: phone, shell: checkerboard, boot: ours}
-          # -slim: 128 KiB pieces and 14 daemons fewer. Each passed alone (run 50937409375: 2950 and 3094 MiB), together they
-          # hung once before the first frame (run 50933041279): three times the same, to see how often. Safari needs one of
-          # identityservicesd, nanoregistryd, nanoregistrylaunchd, followupd, manageddeviced (run 50931112034).
-          - {lazy: phone, shell: checkerboard, boot: ours, name: -slim1, piece: 131072, drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
-          - {lazy: phone, shell: checkerboard, boot: ours, name: -slim2, piece: 131072, drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
-          - {lazy: phone, shell: checkerboard, boot: ours, name: -slim3, piece: 131072, drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
+          # All of these: 128 KiB pieces and 14 daemons fewer (-slim, 3 of 3 passed at 2750 MiB in run 50940004996; one earlier
+          # boot hung before the first frame, run 50933041279, cause unknown). Safari needs one of identityservicesd,
+          # nanoregistryd, nanoregistrylaunchd, followupd, manageddeviced (run 50931112034).
+          # minus: lists of files taken off the phone list. -programs = main programs of apps and extensions that never ran and
+          # that Safari does not use; -context = ContextKit's topic index; -lean = both.
+          - {lazy: phone, shell: checkerboard, boot: ours, name: -programs, piece: 131072, minus: "programs", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
+          - {lazy: phone, shell: checkerboard, boot: ours, name: -context, piece: 131072, minus: "context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
+          - {lazy: phone, shell: checkerboard, boot: ours, name: -lean1, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
+          - {lazy: phone, shell: checkerboard, boot: ours, name: -lean2, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
     env:
       JUSTSAFARI_DROP: ${{ matrix.drop }}
       D: ${{ github.workspace }}/work
@@ -102,7 +105,10 @@ jobs:
           ls | head -8
       - name: Phone install list (lazy=phone)
         if: matrix.lazy == 'phone'
-        run: sudo python3 tools/trim-root.py "$D/root" docs/phone-keep-files.txt | tee out/trim-root.txt
+        run: |
+          cp docs/phone-keep-files.txt out/keep.txt
+          for m in ${{ matrix.minus }}; do grep -vxFf "docs/phone-minus-$m.txt" out/keep.txt > keep.new && mv keep.new out/keep.txt; done
+          { echo "phone list: $(grep -vc "^#" out/keep.txt) files (minus: ${{ matrix.minus }})"; sudo python3 tools/trim-root.py "$D/root" out/keep.txt; } | tee out/trim-root.txt
       - name: Boot environment and trim as installed (-shell, justsafari.go)
         run: |
           sudo cat "$D/root/System/Library/Caches/idroid/osenvironment" 2>/dev/null || echo "(no osenvironment file: Home Screen boot)"
@@ -207,11 +213,11 @@ jobs:
             grep -m 5 -E 'host fault|fatal' out/ikernel.log 2>/dev/null
           } | tee out/summary.txt
           if [ "${{ matrix.lazy }}" = ipsw ] || [ "${{ matrix.lazy }}" = phone ]; then
-            { echo "filler: $(grep -c '+262144 in' out/filler.log 2>/dev/null) pieces served"; grep -E 'cachefill: [0-9]+ pieces' out/filler.log | tail -1
+            { echo "filler: $(grep -cE "[+](262144|131072) in" out/filler.log 2>/dev/null) pieces served"; grep -E 'cachefill: [0-9]+ pieces' out/filler.log | tail -1
               grep -m 10 -E 'cachefill: .*(err|bad|write)' out/filler.log || true; grep -m 10 'lazycache: filler' out/ikernel.log || true
               echo "cache dir on disk: $(sudo du -sh "$D/root/$CACHE" | cut -f1)"; cat out/trim-root.txt 2>/dev/null
               echo "root on disk after the boot: $(sudo du -sxm "$D/root" | cut -f1) MiB"
-              sudo python3 tools/trim-root.py --measure "$D/root" docs/phone-keep-files.txt; } | tee -a out/summary.txt
+              sudo python3 tools/trim-root.py --measure "$D/root" "$([ -f out/keep.txt ] && echo out/keep.txt || echo docs/phone-keep-files.txt)"; } | tee -a out/summary.txt
           fi
           if [ "${{ matrix.lazy }}" = ipsw ] || [ "${{ matrix.lazy }}" = phone ]; then
             # files read during the boot, outside the shared cache (that comes from the filler): the phone install list
