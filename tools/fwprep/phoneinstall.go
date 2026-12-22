@@ -7,7 +7,7 @@ package main
 //
 //   - phone/keep.txt less phone/minus-*.txt: the files with contents, as recorded in CI boots (lazy-boot.yml). A name in
 //     the list is the file's place in the installed root; "*" stands for an app container's UUID.
-//   - The other files in the same folders, and in phone/folders.txt's, are placeholders: name, size and mode, no contents,
+//   - The other files in the same folders, in those of phone/unread.txt and in phone/folders.txt's, are placeholders: name, size and mode, no contents,
 //     marked with their inode (lazyAttr). ikernel fetches one when iOS first opens it (kernel/lazycache.cpp file), or, for
 //     phone/minus-*.txt and the other apps' bundles, runs it: iOS opens those at every boot (LaunchServices) or with the
 //     share sheet and does without what is in them.
@@ -45,6 +45,8 @@ var (
 	phoneMinusProgramsText string
 	//go:embed phone/minus-context.txt
 	phoneMinusContextText string
+	//go:embed phone/unread.txt
+	phoneUnreadText string
 	//go:embed phone/folders.txt
 	phoneFoldersText string
 	//go:embed phone/pieces.txt
@@ -78,10 +80,16 @@ func newPhoneList(languages []string) *phoneList {
 		delete(l.files, f)
 		l.minus[f] = true
 	}
-	for f := range l.files {
+	above := func(f string) {
 		for d := filepath.Dir(f); d != "." && !l.parents[d]; d = filepath.Dir(d) {
 			l.parents[d] = true
 		}
+	}
+	for f := range l.files {
+		above(f)
+	}
+	for _, f := range textLines(phoneUnreadText) { // iOS looks for a framework by its folder, whether or not it reads a file in it
+		above(f)
 	}
 	for _, f := range textLines(phoneFoldersText) {
 		l.folders[f] = true
@@ -531,7 +539,7 @@ func installPhone(url, firmware, root, ikernel, shell string, languages []string
 // phoneListProblems is what in the lists cannot be right, for the tests.
 func phoneListProblems() []string {
 	var out []string
-	for _, f := range textLines(phoneKeepText + phoneFoldersText) {
+	for _, f := range textLines(phoneKeepText + phoneUnreadText + phoneFoldersText) {
 		if strings.HasPrefix(f, "/") || strings.HasSuffix(f, "/") || bytes.ContainsAny([]byte(f), "\t\r") || filepath.Clean(f) != f {
 			out = append(out, f)
 		}

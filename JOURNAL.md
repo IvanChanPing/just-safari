@@ -1,6 +1,15 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUN 50975811463 (09526db) = MY REGRESSION, cause found: 4 of 4 installs had Safari up in 39-50 s but froze or crashed later (no share sheet, 11
+  allocator crashes in 3 of 4); the ipsw control was fine. CAUSE: taking 1514 unread files off keep.txt also took 1174 folders with it, one of them
+  IOKit.framework: IMWeakLinkSymbol("kIOMasterPortDefault") returned NULL and apsd, webprivacyd, identityservicesd died at start, absd never ran.
+  A guest crash is followed by a sweep of ~1024 reads over the whole cache (seen after crashes in earlier runs too; who does it is not
+  known), here 390 MB of fetching while Safari started; then threads did not stop within ikernel's 1 s and Safari's allocator aborted.
+  FIX (not yet booted): phone/unread.txt keeps the folders, its files are placeholders; thread_suspend waits 10 s, as XNU waits without limit.
+  RULE: a file iOS never reads can still matter by its folder being there.
+  MERGED PIECES: 17.5k files instead of 47.7k, mappings 48k -> 18.5k. Install 2339 MiB (was 2507).
+  THE UNEXPLAINED GROWTH = .ikernel-shm, 244 MiB of ikernel's shared memory files beside the root (du.txt); the next run lists them.
 - 2026-12-22 RUN 50972647490 (cac9ba7) = THE PHONE INSTALL BOOTS: 4 of 4 `install -phone` roots on f2fs (one with a slow filler): Safari's screen after 64-76 s,
   0 guest crashes, 0 host faults, reopened 2-3 s after a kill. Viewed (install 1, 2, 4slow): Start Page, apple.com, share sheet, keyboard, and in 1 and 4slow
   the test page, file menu, password, print. Boot 2's later pages do not count: my tap typed ".com" into 127.0.0.1. Install 3 and ipsw not viewed.

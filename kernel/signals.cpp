@@ -603,7 +603,9 @@ int thread_suspend_port(uint32_t port) {
   }
   if (th == g_tls_th) return 4;  // suspending oneself: nothing would resume it here
   if (__atomic_fetch_add(&th->suspend_count, 1, __ATOMIC_SEQ_CST) > 0) return 0;
-  for (int tries = 0; tries < 500; ++tries) {
+  // XNU waits for as long as it takes. A thread that is ready to run on a busy machine, or waits for a page of a file, can need
+  // more than a second, and Safari's allocator aborts when a suspension fails (lazy-boot run 50975811463).
+  for (int tries = 0; tries < 5000; ++tries) {
     if (load(&th->stopped)) return 0;
     int32_t in = 1;
     if (__atomic_compare_exchange_n(&th->call_state, &in, 2, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) ||
@@ -613,7 +615,7 @@ int thread_suspend_port(uint32_t port) {
     struct timespec ts = {0, 2 * 1000 * 1000};
     futex(&th->stopped, FUTEX_WAIT_PRIVATE, 0, &ts);
   }
-  logf("ikernel: thread_suspend: thread %d did not stop in a second", th->host_tid);
+  logf("ikernel: thread_suspend: thread %d did not stop in 10 seconds", th->host_tid);
   {
     // Where it is instead: the host system call it waits in, its stack pointer and program counter.
     char p[64], line[256];

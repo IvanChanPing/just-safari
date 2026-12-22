@@ -45,6 +45,8 @@ func TestPhoneLists(t *testing.T) {
 		{"s", "private/var/staged_system_apps", true, false, true},
 		{"s", "private/var/staged_system_apps/UnityPosterApp.app", true, false, false},
 		{"s", "private/var/db", true, false, true},
+		{"s", "System/Library/Frameworks/IOKit.framework/Versions/A/Resources", true, false, true},
+		{"s", "System/Library/Frameworks/IOKit.framework/Versions/A/Resources/Info.plist", false, false, false},
 		{"s", "System/Library/Nothing", true, false, false},
 		{"s", "System/Library/CoreServices/x.bundle/en.lproj", true, false, true},
 		{"s", "System/Library/CoreServices/x.bundle/en_GB.lproj", true, false, false},
