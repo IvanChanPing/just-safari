@@ -39,12 +39,12 @@ jobs:
           # lazy=phone: ipsw plus the phone install list (docs/phone-keep-files.txt): every other file emptied (sparse,
           # same name and size) by tools/trim-root.py before boot. Pass = Safari loads apple.com; reports real disk use.
           - {lazy: phone, shell: checkerboard, boot: ours}
-          # 128 KiB pieces and 14 daemons fewer together never drew a frame (run 50933041279), so each on its own. -drop14: the
-          # three groups that were harmless one by one (run 50931112034: links, airplay, setup). -128k-free: is it the mapping
-          # limit? Safari needs one of identityservicesd, nanoregistryd, nanoregistrylaunchd, followupd, manageddeviced.
-          - {lazy: phone, shell: checkerboard, boot: ours, name: -drop14, drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
-          - {lazy: phone, shell: checkerboard, boot: ours, name: -128k, piece: 131072}
-          - {lazy: phone, shell: checkerboard, boot: ours, name: -128k-free, piece: 131072, maps: 1048576}
+          # -slim: 128 KiB pieces and 14 daemons fewer. Each passed alone (run 50937409375: 2950 and 3094 MiB), together they
+          # hung once before the first frame (run 50933041279): three times the same, to see how often. Safari needs one of
+          # identityservicesd, nanoregistryd, nanoregistrylaunchd, followupd, manageddeviced (run 50931112034).
+          - {lazy: phone, shell: checkerboard, boot: ours, name: -slim1, piece: 131072, drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
+          - {lazy: phone, shell: checkerboard, boot: ours, name: -slim2, piece: 131072, drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
+          - {lazy: phone, shell: checkerboard, boot: ours, name: -slim3, piece: 131072, drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
     env:
       JUSTSAFARI_DROP: ${{ matrix.drop }}
       D: ${{ github.workspace }}/work
@@ -169,6 +169,10 @@ jobs:
             # missed (run 50837967887)
             ws=$(date +%s); until docker exec idroid sh -c "grep -qx MobileSafari /proc/[0-9]*/comm" 2>/dev/null; do
               [ $(( $(date +%s) - ws )) -ge 300 ] && { echo "NO MobileSafari process after 300 s" | tee -a out/timeline.txt; break; }; sleep 3; done
+            if ! docker exec idroid sh -c "grep -qx MobileSafari /proc/[0-9]*/comm" 2>/dev/null; then
+              # hung: ikernel answers a SIGSEGV from outside with the guest stacks of that process's threads (signals.cpp)
+              docker exec idroid sh -c 'for p in /proc/[0-9]*; do case "$(cat $p/comm 2>/dev/null)" in CheckerBoard|backboardd|runningboardd|containermanage*|installd|lsd) echo "$(cat $p/comm) ${p#/proc/} $(cat $p/wchan 2>/dev/null)"; kill -SEGV ${p#/proc/};; esac; done' 2>&1 | tee out/hung.txt; sleep 3
+            fi
             echo "done waiting for MobileSafari at $(( $(date +%s) - t0 )) s" | tee -a out/timeline.txt
             settle safari 180; snap safari
             settle safari-icons 30   # the Start Page's favicons load after it appears; a tap before that was lost (run 50877908573)

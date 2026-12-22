@@ -1,6 +1,11 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUN 50937409375 (5ff848c): lazy=phone PASSED (7/7), 3293 MiB. -128k PASSED under limit 65530 (largest 49049
+  mappings), 2950 MiB (pieces 1426); -128k-free 2937. -drop14 PASSED, 3094 MiB (pieces 1698). So the -slim hang of 50933041279
+  is neither change alone; expected -slim size ~2750 MiB. NEXT RUN: -slim1..3, with guest stacks dumped (out/hung.txt +
+  ikernel.log) when Safari does not appear in 300 s. After that: rebuild the phone list from -slim boots (ContextKit ~100 MiB
+  is on the list for a daemon that no longer runs).
 - 2026-12-22 RUN 50933041279 (7e302a3): lazy=phone PASSED under Android's vm.max_map_count 65530 (6/6 with the new list; largest
   process MobileSafari 25282 mappings), 3297 MiB. -slim (128 KiB pieces + 14 daemons fewer) FAILED: CheckerBoard up at 31 s but
   no frame ever, no MobileSafari, no error line in ikernel.log; processes sit at ~48200 mappings. Two changes at once, cause
