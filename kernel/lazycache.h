@@ -47,6 +47,9 @@ bool on_fault(uint64_t addr, uint64_t pc);
 // Fills every empty piece under [addr, addr + len) of a lazy mapping (before a copy that must
 // not fault). Cheap when the range is not a lazy mapping.
 void prefill(uint64_t addr, uint64_t len);
+// Whether [addr, addr + len) can be read without filling a piece. For reads that are not worth a download: what is in an
+// empty piece no process has ever seen.
+bool filled(uint64_t addr, uint64_t len);
 // A file a phone install left out (tools/fwprep/phoneinstall.go) has its name, size and mode but no contents, and an
 // extended attribute that says where they are: "s 123", volume and inode in Apple's image, or "x s 123" for a file iOS
 // opens at every boot and does without unless it runs it. file() fetches the contents from the filler before host_path is

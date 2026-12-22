@@ -1,6 +1,14 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUN 50980458556 (76eb70e) = BEST PHONE INSTALL: 4 of 4: Safari up in 38-49 s, apple.com, menu, share sheet, keyboard, test page, file menu, password,
+  print all seen in the screenshots. 0 guest faults, 0 failed suspends. f2fs: 2363 MiB = 2.48 GB installed, 2722-2728 MiB = 2.86 GB after a session (3 boots).
+  Boot 1: after I killed Safari, CheckerBoard died too (setDeferringRuleBehavior while the scene is active, known) and Safari was back only after 114 s,
+  3.27 GB used. THE SWEEP IS OURS: log_crash_messages (kernel/signals.cpp) reads every image of the cache for a crash message, so each guest crash
+  fetched 390 MB. FIX: lazycache::filled(), images in empty pieces are passed over. CheckerBoard's crash itself is still there (1 of 4).
+  .ikernel-shm = IOSurface files (screen buffers, 7-18 MB each) and mem-N, 194-244 MiB while iOS runs.
+  NEXT RUN also builds this branch's APK (artifact, no release) and boots its Android ikernel (-5apk). Setup now asks for 2.9 GB free.
+  AFTER THAT: emoji font (133 MB) and SFSymbols (105 MB) in pieces; main branch release only when it fits with room to spare.
 - 2026-12-22 RUN 50975811463 (09526db) = MY REGRESSION, cause found: 4 of 4 installs had Safari up in 39-50 s but froze or crashed later (no share sheet, 11
   allocator crashes in 3 of 4); the ipsw control was fine. CAUSE: taking 1514 unread files off keep.txt also took 1174 folders with it, one of them
   IOKit.framework: IMWeakLinkSymbol("kIOMasterPortDefault") returned NULL and apsd, webprivacyd, identityservicesd died at start, absd never ran.

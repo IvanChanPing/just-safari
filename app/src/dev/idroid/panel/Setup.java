@@ -35,11 +35,10 @@ final class Setup {
      * download, the images it holds and the files unpacked from them, at the most at once.
      */
     /**
-     * Just Safari: setup no longer downloads the firmware; fwprep fetches only Safari.app, dyld,
-     * launchd and the main shared-cache file (about 10 MB) from Apple's IPSW in place. 512 MB
-     * leaves room for that, the staging and the app's own files on a phone with 3 GB free.
+     * Just Safari: `fwprep install -phone` (tools/fwprep/phoneinstall.go) takes 2.48 GB, and 2.86 GB after a first session,
+     * with what iOS writes and ikernel's shared memory files (measured on f2fs, lazy-boot run 50980458556).
      */
-    static final long JUST_SAFARI_STORAGE = 512L << 20;
+    static final long JUST_SAFARI_STORAGE = 2_900_000_000L;
 
     static long storageNeededWhole(Context c) {
         return JUST_SAFARI_STORAGE;

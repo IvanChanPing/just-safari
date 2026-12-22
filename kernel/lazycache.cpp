@@ -489,6 +489,27 @@ void prefill(uint64_t addr, uint64_t len) {
   }
 }
 
+bool filled(uint64_t addr, uint64_t len) {
+  const int nr = g_nranges.load(std::memory_order_acquire);
+  if (!nr || !len) return true;
+  const uint64_t end = addr + len < addr ? ~0ull : addr + len;
+  for (int i = 0; i < nr; ++i) {
+    const Range& rg = g_ranges[i];
+    if (end <= rg.lo || addr >= rg.hi) continue;
+    const File& f = g_files[rg.file];
+    const uint64_t lo = addr > rg.lo ? addr : rg.lo, hi = end < rg.hi ? end : rg.hi;
+    const uint64_t last = (rg.file_off + (hi - 1 - rg.lo)) / f.piece;
+    for (uint64_t p = head(f, (rg.file_off + (lo - rg.lo)) / f.piece); p <= last; p += span(f, p) / f.piece) {
+      if (g_full[f.first + p].load(std::memory_order_acquire)) continue;
+      char pp[600];
+      struct stat st;
+      piece_path(f, p, pp, sizeof pp);
+      if (stat(pp, &st) != 0 || static_cast<uint64_t>(st.st_size) < piece_len(f, p)) return false;
+    }
+  }
+  return true;
+}
+
 bool file(const char* host_path, bool run) {
   if (!g_dir[0]) return true;
   char mark[64];

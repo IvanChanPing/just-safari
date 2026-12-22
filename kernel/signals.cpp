@@ -1179,7 +1179,9 @@ void read_guest_string(uint64_t addr, char* out, size_t cap) {
 // may have a __crash_info section (crashreporter_annotations_t: a version, then pointers to
 // a message, a signature, a backtrace and a second message), where abort(), assertions,
 // the Swift runtime, libdispatch and others put the reason before they stop the process.
-// On a phone the reason is in the crash log; here it is logged with the fault.
+// On a phone the reason is in the crash log; here it is logged with the fault. With a lazy cache (lazycache.h) an image or a
+// section in an empty piece is passed over: no process has touched it, so it holds no message, and reading every image
+// fetched 390 MB and kept the ended program for up to two minutes (lazy-boot run 50980458556).
 void log_crash_messages() {
   const uint64_t base = loader::g_cache.base;
   uint32_t images[2];  // imagesOffset, imagesCount
@@ -1188,10 +1190,10 @@ void log_crash_messages() {
     struct { uint64_t address, mod_time, inode; uint32_t path_offset, pad; } info;
     if (!read_guest(base + images[0] + i * sizeof info, &info, sizeof info)) return;
     uint32_t mh[8];  // mach_header_64: magic, cputype, cpusubtype, filetype, ncmds, sizeofcmds
-    if (!read_guest(info.address, mh, sizeof mh) || mh[0] != 0xfeedfacf || mh[5] > (1u << 20)) continue;
+    if (!lazycache::filled(info.address, sizeof mh) || !read_guest(info.address, mh, sizeof mh) || mh[0] != 0xfeedfacf || mh[5] > (1u << 20)) continue;
     static uint8_t cmds[1u << 16];
     const uint32_t size = std::min<uint32_t>(mh[5], sizeof cmds);
-    if (!read_guest(info.address + sizeof mh, cmds, size)) continue;
+    if (!lazycache::filled(info.address + sizeof mh, size) || !read_guest(info.address + sizeof mh, cmds, size)) continue;
     for (uint32_t at = 0, k = 0; k < mh[4] && at + 8 <= size; ++k) {
       uint32_t cmd, len;
       memcpy(&cmd, cmds + at, 4);
@@ -1205,7 +1207,7 @@ void log_crash_messages() {
           if (strncmp(reinterpret_cast<const char*>(sect), "__crash_info", 16) != 0) continue;
           uint64_t addr, fields[5];
           memcpy(&addr, sect + 32, 8);
-          if (!read_guest(addr, fields, sizeof fields)) continue;
+          if (!lazycache::filled(addr, sizeof fields) || !read_guest(addr, fields, sizeof fields)) continue;
           static const char* const kNames[] = {nullptr, "message", "signature", "backtrace", "message 2"};
           for (int f = 1; f < 5; ++f) {
             if (!fields[f]) continue;

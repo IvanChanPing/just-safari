@@ -12,14 +12,54 @@ on:
   # The lazy-cache work lives on its own branch (no release from main's build.yml until it boots here).
   push:
     branches: [lazy-cache]
-    paths: ['kernel/**', 'CMakeLists.txt', 'Dockerfile', 'tools/fwprep/**', '.github/workflows/lazy-boot.yml']
+    paths: ['kernel/**', 'CMakeLists.txt', 'Dockerfile', 'tools/fwprep/**', 'app/**', 'scripts/build*.sh', '.github/workflows/lazy-boot.yml']
   workflow_dispatch:
     inputs:
       boot_minutes:
         description: "longest wait for SpringBoard"
         default: "20"
 jobs:
+  # The APK as build.yml makes it, for this branch: an artifact, no release. Its ikernel is a static program, so boot -5apk runs it.
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      NDK_VERSION: 29.0.14206865
+      UPSTREAM_TAG: v0.11.0
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchains
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" "ndk;$NDK_VERSION" "platforms;android-37.0" >/dev/null
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          command -v ninja >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q ninja-build; }
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/fwprep/go.mod
+          cache-dependency-path: tools/fwprep/go.sum
+      - name: Official iDroid APK and the signing keystore
+        env:
+          KEYSTORE: ${{ secrets.JUSTSAFARI_KEYSTORE }}
+        run: |
+          curl -fsSL -o official.apk "https://github.com/tiann/iDroid/releases/download/$UPSTREAM_TAG/iDroid-$UPSTREAM_TAG.apk"
+          [ -n "$KEYSTORE" ] || { echo "::error::secret JUSTSAFARI_KEYSTORE missing"; exit 1; }
+          echo "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/just-safari.keystore"
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          CODE=$("$BT/aapt2" dump badging official.apk | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
+          echo "VERSION_CODE=$((CODE + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=${UPSTREAM_TAG#v}-branch.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+      - name: APK
+        env:
+          KS_PASS: ${{ secrets.JUSTSAFARI_KS_PASS }}
+        run: OFFICIAL=official.apk KS="$RUNNER_TEMP/just-safari.keystore" scripts/build-just-safari.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: just-safari-apk
+          path: build/js/just-safari.apk
   boot:
+    needs: apk
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 240
     strategy:
@@ -42,6 +82,8 @@ jobs:
           - {lazy: install, shell: checkerboard, boot: ours, name: -2}
           - {lazy: install, shell: checkerboard, boot: ours, name: -3}
           - {lazy: install, shell: checkerboard, boot: ours, name: -4slow, slow: 60}
+          # -5apk: with the ikernel of the APK job (Android build) for the install and the boot
+          - {lazy: install, shell: checkerboard, boot: ours, name: -5apk, apk: 1}
     env:
       # the system log of these programs, in ikernel.log as "[pid N stderr] ..." (kernel/log.h kStderr)
       IDROID_ARGS: --log stderr --only CheckerBoard,MobileSafari,sharingd,SharingUIService --guest-env OS_ACTIVITY_DT_MODE=1
@@ -66,6 +108,16 @@ jobs:
           # iOS internet: iDroid's guest DNS daemon (Xcode-built, not in the image) from the release APK, as idroid-safari.yml
           mkdir -p guest && curl -fsSL -o idroid.apk https://github.com/tiann/iDroid/releases/download/v0.10/iDroid-v0.10.apk
           unzip -p idroid.apk assets/daemons/idroid-dns > guest/idroid-dns && chmod 755 guest/idroid-dns
+      - uses: actions/download-artifact@v4
+        if: matrix.apk
+        with:
+          name: just-safari-apk
+      - name: The APK's ikernel
+        if: matrix.apk
+        run: |
+          mkdir -p guest && unzip -p just-safari.apk lib/arm64-v8a/libikernel.so > guest/ikernel && chmod 755 guest/ikernel
+          file guest/ikernel | tee -a out/machine.txt; grep -c 'lazycache: file' guest/ikernel
+          echo "APKIK=-v $PWD/guest/ikernel:/usr/local/bin/ikernel:ro" >> "$GITHUB_ENV"
       - name: Phone install on f2fs (lazy=install)
         if: matrix.lazy == 'install'
         run: |
@@ -75,7 +127,7 @@ jobs:
           sudo mkfs.f2fs -q -O extra_attr,inode_checksum,sb_checksum "$GITHUB_WORKSPACE/f2fs.img"
           sudo mount -o loop "$GITHUB_WORKSPACE/f2fs.img" "$D" && sudo chmod 777 "$D" && mkdir -p "$D/firmware"
           echo "f2fs used before: $(df --output=used -BM "$D" | tail -1)" | tee out/f2fs.txt
-          time docker run --rm --platform linux/arm64 -v "$D:/data" --entrypoint fwprep "$IMG" install -remote-ipsw "$IPSW_URL" -phone \
+          time docker run --rm --platform linux/arm64 $APKIK -v "$D:/data" --entrypoint fwprep "$IMG" install -remote-ipsw "$IPSW_URL" -phone \
             -shell ${{ matrix.shell }} -firmware /data/firmware -root /data/root -ikernel /usr/local/bin/ikernel -device iPhone14,7 \
             2>&1 | grep -v '^progress ' | tail -40 | tee out/install.log
           { echo "== after the install"; sudo du -xm --max-depth=5 "$D" | awk '$1>=8' | sort -rn; } > out/du.txt
@@ -179,7 +231,7 @@ jobs:
           fi
           # every piece is a mapping of its own (lazycache.cpp map); Android's limit per process, not the runner's
           echo "vm.max_map_count: $(cat /proc/sys/vm/max_map_count) here, set to $(sudo sysctl -n -w vm.max_map_count=${{ matrix.maps || 65530 }}) (a phone: 65530)" | tee -a out/timeline.txt
-          docker run -d --name idroid --platform linux/arm64 -e IDROID_ARGS --security-opt seccomp=unconfined \
+          docker run -d --name idroid --platform linux/arm64 -e IDROID_ARGS --security-opt seccomp=unconfined $APKIK \
             -p 127.0.0.1:27042:27042 -v "$D:/data" -v "$PWD/guest/idroid-dns:/opt/idroid/guest/idroid-dns:ro" "$BOOTIMG"
           t0=$(date +%s); sb=0; SHELLP=SpringBoard; [ "${{ matrix.shell }}" = checkerboard ] && SHELLP=CheckerBoard
           while [ $(( $(date +%s) - t0 )) -lt $(( ${{ inputs.boot_minutes || 20 }} * 60 )) ]; do
