@@ -38,16 +38,14 @@ jobs:
           - {lazy: ipsw, shell: checkerboard, boot: ours}
           # lazy=phone: ipsw plus the phone install list (docs/phone-keep-files.txt): every other file emptied (sparse,
           # same name and size) by tools/trim-root.py before boot. Pass = Safari loads apple.com; reports real disk use.
-          - {lazy: phone, shell: checkerboard, boot: ours}
           # All of these: 128 KiB pieces and 14 daemons fewer (-slim, 3 of 3 passed at 2750 MiB in run 50940004996; one earlier
           # boot hung before the first frame, run 50933041279, cause unknown). Safari needs one of identityservicesd,
           # nanoregistryd, nanoregistrylaunchd, followupd, manageddeviced (run 50931112034).
           # minus: lists of files taken off the phone list. -programs = main programs of apps and extensions that never ran and
-          # that Safari does not use; -context = ContextKit's topic index; -lean = both.
-          - {lazy: phone, shell: checkerboard, boot: ours, name: -programs, piece: 131072, minus: "programs", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
-          - {lazy: phone, shell: checkerboard, boot: ours, name: -context, piece: 131072, minus: "context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
+          # that Safari does not use; -context = ContextKit's topic index; -lean = both (run 50942188945: 2503, 2649, 2402-2404 MiB, all passed).
           - {lazy: phone, shell: checkerboard, boot: ours, name: -lean1, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
           - {lazy: phone, shell: checkerboard, boot: ours, name: -lean2, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
+          - {lazy: phone, shell: checkerboard, boot: ours, name: -lean3, piece: 131072, minus: "programs context", drop: "linkd,contentlinkingd,biomed,searchd,STExtractionSer,airplayd,AssetCacheLocat,automationmode-,PerfPowerTeleme,PersonalHotspot,budd,destinationd,donotdisturbd,PhotosFileProvi"}
     env:
       JUSTSAFARI_DROP: ${{ matrix.drop }}
       D: ${{ github.workspace }}/work
@@ -187,6 +185,11 @@ jobs:
             # do touches reach Safari under CheckerBoard? the Start Page card's close button must remove the card
             tap 0.888 0.164 "Start Page close"
             settle closex 30; snap closex
+            # Safari's own controls, to compare a lean boot with a full one (coordinates from closex.png of run 50942188945):
+            # page menu, a tap beside it to close it, address bar (keyboard)
+            tap 0.293 0.930 "page menu"; settle ui-menu 40; snap ui-menu
+            tap 0.500 0.080 "beside the menu"; settle ui-menu-closed 20
+            tap 0.500 0.930 "address bar"; settle ui-address 40; snap ui-address
           elif [ $sb = 1 ]; then
             settle home 180; snap home
             tap 0.385 0.935 "Safari"

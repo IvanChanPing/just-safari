@@ -1,6 +1,11 @@
 # Just Safari — task journal
 
 ## CURRENT STATE / NEXT STEP
+- 2026-12-22 RUN 50942188945 (35ed972): all 7 boots PASSED (14 screenshots viewed, no fault lines; bluetoothd watchdog abort only in
+  ipsw/on). -lean (programs + context off the list) 2404 and 2402 MiB = 2.52 GB; -programs alone 2503, -context alone 2649, plain phone
+  3298 (9/9). -slim-based boots: 7 passes, 1 hang (50933041279, unexplained). Breakdown lean: cache 1347, kept files + iOS writes 889,
+  folders 133, other 31. NEXT RUN: -lean1..3 against ipsw/on with Safari's page menu and address bar + keyboard tapped (ui-*.png).
+  STILL TO TEST: share sheet, AutoFill, photo/file picker, print. STILL TO FIX before a phone build: Safari crash must relaunch Safari.
 - 2026-12-22 RUN 50940004996 (22408f0): -slim (128 KiB pieces + 14 daemons fewer) PASSED 3 of 3, 2749/2751/2751 MiB, no fault or
   abort line in ikernel.log, apple-later.png + closex.png of all 6 boots viewed; largest process 49080 mappings of 65530. The one
   -slim hang (50933041279) did not come back and stays unexplained (-slim so far 3 passes, 1 hang). lazy=phone PASSED (8/8), 3293 MiB.
